@@ -16,12 +16,14 @@ if not exist node_modules\vite call npm install
 rem 1) Surumu artir, derle, OTA paketini GitHub Release olarak yayinla
 call npm run ota:publish
 if errorlevel 1 (echo GUNCELLEME YAYINLANAMADI & pause & exit /b 1)
-rem 2) Kodu GitHub'daki projeye gonder
+rem 2) Web / iPhone surumunu de guncelle
+call npx --yes firebase-tools deploy --only hosting --project kupa-kralligi
+rem 3) Kodu GitHub'daki projeye gonder
 if exist .git (
   git add --ignore-removal .
   git commit -m "Oyun guncellemesi %date% %time:~0,5%"
   git push
 )
 echo.
-echo BITTI! Telefonda oyunu kapatip ac: yeni surum kendiliginden inecek.
+echo BITTI! Android: oyunu kapatip ac. iPhone: kupa-kralligi.web.app kendiliginden guncel.
 pause

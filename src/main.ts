@@ -4161,3 +4161,49 @@ initGuildUi({
   signIn: () => handleSignIn('google'),
   isTr: () => engine.getSave().lang !== 'en',
 });
+
+// ───────────────────────── iPhone/iPad: "Ana Ekrana Ekle" hint (full screen) ─────────────────────────
+(() => {
+  const ua = navigator.userAgent;
+  const isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone =
+    (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+  if (!isIos || standalone) return;
+  try {
+    if (localStorage.getItem('kk_a2hs_hide') === '1') return;
+  } catch {
+    /* ignore */
+  }
+  const bar = document.createElement('div');
+  bar.className = 'a2hs-hint';
+  bar.innerHTML = `<img src="./icon-512.png" alt="" /><div><b>Tam ekran oyna!</b><span>Alttaki <i class="a2hs-share"></i> Paylaş → <b>Ana Ekrana Ekle</b></span></div><button type="button" aria-label="Kapat">✕</button>`;
+  bar.querySelector('button')?.addEventListener('click', () => {
+    bar.remove();
+    try {
+      localStorage.setItem('kk_a2hs_hide', '1');
+    } catch {
+      /* ignore */
+    }
+  });
+  window.setTimeout(() => document.body.appendChild(bar), 3500);
+})();
+
+// ───────────────────────── Wide screens (tablet / computer): fill the screen height, no phone frame ─────────────────────────
+(() => {
+  const fit = () => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const root = document.documentElement;
+    if (w < 520) {
+      root.classList.remove('is-tablet');
+      return;
+    }
+    const sc = Math.min(w / 430, h / 760);
+    root.style.setProperty('--tab-scale', sc.toFixed(4));
+    root.style.setProperty('--tab-h', `${Math.round(h / sc)}px`);
+    root.classList.add('is-tablet');
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => window.setTimeout(fit, 250));
+})();

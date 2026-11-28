@@ -50,7 +50,10 @@ async function ensureInit(): Promise<void> {
   appMod = await import(/* @vite-ignore */ `${CDN}/firebase-app.js`);
   authMod = await import(/* @vite-ignore */ `${CDN}/firebase-auth.js`);
   fsMod = await import(/* @vite-ignore */ `${CDN}/firebase-firestore.js`);
-  const app = appMod.initializeApp(FIREBASE_CONFIG);
+  // On Firebase Hosting, sign in through the same domain (Safari/iOS blocks cross-site auth storage)
+  const host = typeof location !== 'undefined' ? location.hostname : '';
+  const cfg = host.endsWith('.web.app') || host.endsWith('.firebaseapp.com') ? { ...FIREBASE_CONFIG, authDomain: host } : FIREBASE_CONFIG;
+  const app = appMod.initializeApp(cfg);
   auth = authMod.getAuth(app);
   await authMod.setPersistence(auth, authMod.browserLocalPersistence).catch(() => undefined);
   db = fsMod.getFirestore(app);
@@ -75,6 +78,7 @@ export async function restoreSession(): Promise<CloudUser | null> {
   if (!isCloudConfigured() || localStorage.getItem(SIGNED_FLAG) !== '1') return null;
   try {
     await ensureInit();
+    await authMod.getRedirectResult(auth).catch(() => null);
     if (auth.currentUser) return toCloudUser(auth.currentUser);
     const user = await new Promise<Any>((resolve) => {
       const off = authMod.onAuthStateChanged(auth, (u: Any) => {
@@ -108,6 +112,14 @@ export async function signIn(provider: 'google' | 'apple'): Promise<CloudUser> {
   if (provider === 'apple') {
     p.addScope('email');
     p.addScope('name');
+  }
+  // Home-screen web app on iPhone/iPad: popups are unreliable -> full-page redirect instead
+  const standalone =
+    (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+  if (standalone) {
+    localStorage.setItem(SIGNED_FLAG, '1');
+    await authMod.signInWithRedirect(auth, p);
+    return new Promise<CloudUser>(() => undefined); // page navigates away
   }
   const res = await authMod.signInWithPopup(auth, p);
   localStorage.setItem(SIGNED_FLAG, '1');
