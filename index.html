@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#3f88f6" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="icon" type="image/png" href="./icon-512.png" />
+    <link rel="apple-touch-icon" href="./icon-512.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="preload" href="/fonts/titan-one-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/titan-one-latin-ext.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/baloo2-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <title>KUPA KRALLIĞI</title>
+  </head>
+  <body>
+    <!-- Boot: KRASCORE studio intro → game splash with loading bar -->
+    <div id="bootSplash" class="boot" aria-live="polite">
+      <div class="boot-studio" id="bootStudio">
+        <div class="boot-studio-bloom"></div>
+        <div class="boot-studio-mark">
+          <img class="boot-studio-logo" src="./assets/brand/krascore.png" alt="KRASCORE" draggable="false" />
+          <div class="boot-studio-shine"></div>
+        </div>
+        <div class="boot-studio-name">KRASCORE</div>
+        <div class="boot-studio-sub">GAMES</div>
+      </div>
+      <div class="boot-game" id="bootGame">
+        <div class="boot-bg"></div>
+        <div class="boot-vignette"></div>
+        <div class="boot-sparkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <img class="boot-logo" src="./assets/brand/kupa-kralligi-logo.svg" alt="Kupa Krallığı" draggable="false" />
+        <div class="boot-loader">
+          <div class="boot-spinner" aria-hidden="true"><span></span></div>
+          <div class="boot-bar"><div class="boot-bar-fill" id="bootBarFill"></div><span class="boot-bar-text" id="bootLoadText">Yükleniyor… %0</span></div>
+          <div class="boot-tip" id="bootTip"></div>
+        </div>
+        <div class="boot-copy">© KRASCORE</div>
+      </div>
+    </div>
+
+    <div class="game-viewport">
+      <!-- Desktop-only Realistic Smartphone Mockup Status Bar & Dynamic Island -->
+      <div class="phone-status-bar" aria-hidden="true">
+        <span class="phone-time">09:41</span>
+        <span class="phone-island"></span>
+        <span class="phone-icons">
+          <svg viewBox="0 0 18 12" fill="currentColor" width="15" height="10"><rect x="0" y="7" width="3" height="5" rx="0.8"/><rect x="4.5" y="5" width="3" height="7" rx="0.8"/><rect x="9" y="2.5" width="3" height="9.5" rx="0.8"/><rect x="13.5" y="0" width="3" height="12" rx="0.8"/></svg>
+          <svg viewBox="0 0 24 12" fill="none" width="21" height="10"><rect x="1" y="1" width="18" height="10" rx="2.5" stroke="currentColor" stroke-width="1.6"/><rect x="3.2" y="3.2" width="13.6" height="5.6" rx="1" fill="currentColor"/><path d="M21 4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </span>
+      </div>
+      <div class="phone-home-indicator" aria-hidden="true"></div>
+      <!-- =========================================================
+           SCREEN 1: 1:1 CUP HEROES FLOATING-ISLAND HOME LOBBY
+           ========================================================= -->
+      <div class="lobby-screen" id="lobbyScreen">
+        <header class="lobby-header">
+          <div class="lobby-left-group">
+            <!-- Rainbow Star Level + Dark Navy XP Bar (Click to open Profile & Level Track!) -->
+            <button type="button" class="xp-header-group xp-header-btn" id="leaderboardBtn" aria-label="Profil ve Seviye Yolu">
+              <div class="level-star-badge" id="playerLevelBadge">1</div>
+              <div class="xp-bar-track">
+                <div class="xp-bar-fill" id="playerXpFill" style="width: 28%"></div>
+                <span class="xp-bar-text" id="playerXpText">14 / 50</span>
+              </div>
+            </button>
+            <!-- Dedicated Trophy Button for Global & TR Leaderboard -->
+            <button type="button" class="game-mini-btn game-mini-btn--gold trophy-rank-btn" id="trophyRankBtn" aria-label="Sıralama" title="Sıralama">
+              <span class="ico-slot g-ico--sm" data-icon="cup"></span>
+            </button>
+          </div>
+
+          <div class="lobby-res-group">
+            <div class="res-pill res-gold">
+              <span class="ico-slot g-ico--sm" data-icon="coin"></span>
+              <strong id="lobbyGoldValue">110</strong>
+            </div>
+            <div class="res-pill res-gems">
+              <span class="ico-slot g-ico--sm" data-icon="gem"></span>
+              <strong id="lobbyGemsValue">65</strong>
+            </div>
+            <button type="button" class="game-mini-btn game-mini-btn--blue" id="bestiaryBtn" aria-label="Canavar ve Karakter Ansiklopedisi" title="Ansiklopedi">
+              <span class="ico-slot g-ico--sm" data-icon="skull"></span>
+            </button>
+            <button type="button" class="game-mini-btn game-mini-btn--blue" id="questsBtn" aria-label="Görevler">
+              <span class="ico-slot g-ico--sm" data-icon="crown"></span>
+              <span class="notif-dot notif-dot--sm" id="questsDot" hidden>1</span>
+            </button>
+            <button type="button" class="game-mini-btn game-mini-btn--blue" id="lobbySettingsBtn" aria-label="Menü ve Ayarlar">
+              <span class="ico-slot g-ico--sm" data-icon="gear"></span>
+            </button>
+          </div>
+        </header>
+
+        <div class="lobby-content">
+          <!-- TAB 1: TREASURE VAULT -->
+          <section class="tab-view tab-view--fill shop-view" id="tabChest" hidden aria-label="Market">
+            <div class="shop-awning" aria-hidden="true">
+              <div class="shop-awning-stripes"></div>
+              <div class="shop-awning-beam"></div>
+            </div>
+
+            <div class="shop-content">
+              <!-- HERO CHEST STAGE -->
+              <div class="vault-stage shop-chest-stage">
+                <div class="vault-header-stack">
+                  <div class="shop-ribbon shop-ribbon--hero"><span id="chestTabTitle">HAZİNE SANDIĞI</span></div>
+                  <div class="pity-bar-card">
+                    <span class="pity-pill" id="chestPityPill">Epik+ Garanti: 0/5</span>
+                    <div class="pity-pips-row" id="chestPityPips" aria-hidden="true"></div>
+                  </div>
+                </div>
+                <div class="vault-chest-pedestal">
+                  <canvas id="vaultChestCanvas" class="vault-chest-canvas" width="280" height="190" aria-hidden="true"></canvas>
+                </div>
+              </div>
+
+              <p class="shelf-note" id="chestSub" hidden></p>
+              <div class="chest-result" id="chestResult" hidden></div>
+
+              <!-- CHESTS -->
+              <div class="shop-ribbon"><span>SANDIKLAR</span></div>
+              <div class="shop-grid shop-grid--2">
+                <div class="shop-tile shop-tile--orange">
+                  <span class="shop-tile-qty" id="silverChestTag">ALTIN İLE</span>
+                  <img class="shop-tile-art shop-tile-art--silver-chest" src="./assets/ui/silver-chest-hd.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl" id="silverChestTitle">Gümüş Sandık</span>
+                  <span class="shop-tile-sub" id="silverChestDesc">+1 Ekipman Seviye • +1 Kart</span>
+                  <button type="button" class="shop-buy-btn" id="openSilverChestBtn"><img src="./assets/ui/dobo/icons/coin_icon_128px.png" alt="" />120</button>
+                </div>
+                <div class="shop-tile shop-tile--orange">
+                  <span class="shop-burst">EN<br />POPÜLER</span>
+                  <span class="shop-tile-qty" id="goldChestTag">ELMAS İLE</span>
+                  <img class="shop-tile-art" src="./assets/ui/royal-chest-hd.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl" id="goldChestTitle">Altın Sandık</span>
+                  <span class="shop-tile-sub" id="goldChestDesc">Garanti Nadir+ • +2 Kart • Altın</span>
+                  <button type="button" class="shop-buy-btn" id="openChestBtn"><img src="./assets/ui/dobo/icons/gem_icon_128px.png" alt="" />45</button>
+                </div>
+              </div>
+
+              <!-- ONE-TIME OFFERS -->
+              <div class="shop-ribbon"><span>TEK SEFERLİK TEKLİFLER</span></div>
+              <div class="shop-note-plate">SADECE <b>BİR KEZ</b> SATIN ALINABİLİR</div>
+              <div class="shop-offer shop-offer--orange">
+                <span class="shop-burst shop-burst--lg">7X<br />DEĞER</span>
+                <img class="shop-offer-art" src="./assets/ui/shop/coin-chest.png" alt="" aria-hidden="true" />
+                <div class="shop-offer-body">
+                  <h3>BAŞLANGIÇ PAKETİ</h3>
+                  <p>2.500 Altın • 150 Elmas</p>
+                  <button type="button" class="shop-buy-btn" id="starterPackBtn" data-store-pack="starter_pack">
+                    <s class="store-old-price">699,99₺</s>
+                    <strong>99,99₺</strong>
+                  </button>
+                </div>
+              </div>
+              <div class="shop-offer shop-offer--purple">
+                <span class="shop-burst shop-burst--lg">3X<br />DEĞER</span>
+                <img class="shop-offer-art" src="./assets/ui/shop/gem-sack.png" alt="" aria-hidden="true" />
+                <div class="shop-offer-body">
+                  <h3>REKLAMSIZ OYUN</h3>
+                  <p>Zorunlu reklamlar kalkar • +100 Elmas</p>
+                  <button type="button" class="shop-buy-btn" id="noAdsPackBtn" data-store-pack="no_ads">
+                    <s class="store-old-price">600,99₺</s>
+                    <strong>199,99₺</strong>
+                  </button>
+                </div>
+              </div>
+
+              <!-- DIAMONDS -->
+              <div class="shop-ribbon"><span>ELMASLAR</span></div>
+              <div class="shop-offer shop-offer--blue">
+                <span class="shop-offer-tag">30 GÜNLÜK</span>
+                <img class="shop-offer-art" src="./assets/ui/shop/gem-chest.png" alt="" aria-hidden="true" />
+                <div class="shop-offer-body">
+                  <h3>ELMAS HEDİYE KARTI</h3>
+                  <p>Hemen 500 • Her gün +150 Elmas</p>
+                  <button type="button" class="shop-buy-btn" data-store-pack="diamond_card">
+                    <s class="store-old-price">2.999,99₺</s>
+                    <strong>499,99₺</strong>
+                  </button>
+                </div>
+              </div>
+              <div class="shop-grid">
+                <div class="shop-tile shop-tile--purple">
+                  <span class="shop-tile-qty">80</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/gem-s.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Elmas</span>
+                  <button type="button" class="shop-buy-btn" data-store-pack="gem_80">49,99₺</button>
+                </div>
+                <div class="shop-tile shop-tile--purple">
+                  <span class="shop-burst">1,2X<br />DEĞER</span>
+                  <span class="shop-tile-qty">500</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/gem-m.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Elmas</span>
+                  <button type="button" class="shop-buy-btn" data-store-pack="gem_500">249,99₺</button>
+                </div>
+                <div class="shop-tile shop-tile--purple">
+                  <span class="shop-burst">1,4X<br />DEĞER</span>
+                  <span class="shop-tile-qty">1200</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/gem-l.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Elmas</span>
+                  <button type="button" class="shop-buy-btn" data-store-pack="gem_1200">499,99₺</button>
+                </div>
+                <div class="shop-tile shop-tile--purple">
+                  <span class="shop-burst">EN<br />POPÜLER</span>
+                  <span class="shop-tile-qty">2600</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/gem-sack.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Elmas</span>
+                  <button type="button" class="shop-buy-btn" data-store-pack="gem_2600">999,99₺</button>
+                </div>
+                <div class="shop-tile shop-tile--purple">
+                  <span class="shop-burst">1,8X<br />DEĞER</span>
+                  <span class="shop-tile-qty">7200</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/gem-barrel.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Elmas</span>
+                  <button type="button" class="shop-buy-btn" data-store-pack="gem_7200">2499,99₺</button>
+                </div>
+                <div class="shop-tile shop-tile--purple">
+                  <span class="shop-burst">EN İYİ<br />DEĞER</span>
+                  <span class="shop-tile-qty">16000</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/gem-chest.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Elmas</span>
+                  <button type="button" class="shop-buy-btn" data-store-pack="gem_16000">4999,99₺</button>
+                </div>
+              </div>
+
+              <!-- COINS -->
+              <div class="shop-ribbon"><span>ALTINLAR</span></div>
+              <div class="shop-grid">
+                <div class="shop-tile shop-tile--green">
+                  <span class="shop-notif" id="freeGiftNotif" aria-hidden="true">!</span>
+                  <span class="shop-tile-qty">250</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/coin-s.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">12 Saatte Bir</span>
+                  <button type="button" class="shop-buy-btn" id="dailyFreeGiftBtn">ÜCRETSİZ</button>
+                </div>
+                <div class="shop-tile shop-tile--green">
+                  <span class="shop-tile-qty">2,5K</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/coin-sack.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Altın</span>
+                  <button type="button" class="shop-buy-btn" data-gold-pack="2500" data-gem-cost="100"><img src="./assets/ui/dobo/icons/gem_icon_128px.png" alt="" />100</button>
+                </div>
+                <div class="shop-tile shop-tile--green">
+                  <span class="shop-burst">12X<br />DEĞER</span>
+                  <span class="shop-tile-qty">30K</span>
+                  <img class="shop-tile-art" src="./assets/ui/shop/coin-chest.png" alt="" aria-hidden="true" />
+                  <span class="shop-tile-lbl">Altın</span>
+                  <button type="button" class="shop-buy-btn" data-gold-pack="30000" data-gem-cost="1000"><img src="./assets/ui/dobo/icons/gem_icon_128px.png" alt="" />1000</button>
+                </div>
+              </div>
+
+              <!-- REWARD TV (24h Cooldown, no purple TV icon) -->
+              <div class="shop-ribbon"><span>ÖDÜL TV • 24 SAATTE BİR</span></div>
+              <div class="shop-tv-row">
+                <div class="shop-tv-rewards">
+                  <div class="shop-tv-reward"><img src="./assets/ui/shop/gem-s.png" alt="" /><b id="rewardTvGemVal">22</b></div>
+                  <div class="shop-tv-reward"><img src="./assets/ui/shop/coin-s.png" alt="" /><b id="rewardTvGoldVal">360</b></div>
+                </div>
+                <button type="button" class="shop-watch-btn" id="dailyAdGemsBtn">İZLE <span class="shop-ad-chip">AD</span></button>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: EQUIPMENT PAPER-DOLL -->
+          <section class="tab-view tab-view--fill" id="tabGear" hidden aria-label="Ekipman">
+            <div class="gear-arena-stage">
+              <div class="sunburst-bg sunburst-bg--cool" aria-hidden="true"></div>
+              <div class="stage-top-ribbon">
+                <span class="stage-ribbon-title" id="gearTabTitle">EKİPMAN</span>
+                <span class="loadout-power-tag" id="loadoutPowerTag">ATK 26</span>
+              </div>
+
+              <div class="loadout-stage">
+                <div class="loadout-col" id="gearColLeft"></div>
+                <div class="loadout-center">
+                  <canvas id="loadoutHeroCanvas" class="loadout-hero-canvas" width="150" height="190" aria-hidden="true"></canvas>
+                  <div class="pedestal-ring pedestal-ring--sm" aria-hidden="true"></div>
+                </div>
+                <div class="loadout-col" id="gearColRight"></div>
+              </div>
+            </div>
+
+            <div class="rpg-shelf rpg-shelf--gear">
+              <div class="gear-subtabs" role="tablist" aria-label="Ekipman Görünümü">
+                <button type="button" class="gear-subtab-btn is-active" id="gearSubDetailBtn" role="tab" aria-selected="true">Detay &amp; Rün</button>
+                <button type="button" class="gear-subtab-btn" id="gearSubBagBtn" role="tab" aria-selected="false">Çanta (0)</button>
+              </div>
+              <div class="gear-inspector" id="gearInspector"></div>
+              <div class="gear-bag-panel" id="gearBagPanel" hidden>
+                <div class="gear-bag-grid" id="gearBagGrid"></div>
+                <div class="gear-bag-detail" id="gearBagDetail" hidden></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3 (CENTER DEFAULT): FULL-BLEED ANIMATED LEGACY-FANTASY HOME LOBBY -->
+          <section class="tab-view tab-view--play" id="tabPlay" aria-label="Ana Lobi">
+            <canvas id="lobbyHeroCanvas" class="lobby-world-canvas" width="440" height="760" aria-hidden="true"></canvas>
+            <div class="play-world-tint" id="lobbyArenaTint" hidden aria-hidden="true"></div>
+
+            <div class="play-top-stack">
+              <!-- CUP PASS / BATTLE PASS BAR (1:1 Cup Heroes Lavender Ribbon!) -->
+              <button type="button" class="cup-pass-bar" id="battlePassBtn" aria-label="Kupa Bileti">
+                <span class="cup-pass-badge">Kupa Bileti</span>
+                <span class="cup-pass-emblem" aria-hidden="true">✦</span>
+                <div class="cup-pass-track">
+                  <div class="cup-pass-fill" id="bpBarFill" style="width: 60%"></div>
+                  <span class="cup-pass-txt" id="bpBarText">16/25</span>
+                </div>
+                <span class="cup-pass-tier" id="bpBarTier">01</span>
+              </button>
+
+              <div class="chapter-crest-shell">
+                <button type="button" class="chap-arrow" id="prevChapterBtn" aria-label="Önceki Bölüm">‹</button>
+                <button type="button" class="chapter-crest-card chapter-crest-btn" id="openChapterSelectBtn" aria-label="Harita Seç">
+                  <div class="chap-eyebrow-row">
+                    <span class="chap-num" id="lobbyChapNum">BÖLÜM 1</span>
+                    <span class="chap-dot" aria-hidden="true">•</span>
+                    <span class="chap-diff" id="lobbyDiffLabel">KOLAY</span>
+                  </div>
+                  <strong class="chap-name" id="lobbyChapName">YEŞİL ORMAN</strong>
+                </button>
+                <button type="button" class="chap-arrow" id="nextChapterBtn" aria-label="Sonraki Bölüm">›</button>
+              </div>
+            </div>
+
+            <!-- Side rail: Daily login calendar, Achievements, Statistics -->
+            <div class="play-side-rail" id="playSideRail">
+              <button type="button" class="side-rail-btn rail--cal" id="loginCalendarBtn" aria-label="Giriş Takvimi">
+                <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rlCalP" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d6deea"/></linearGradient><linearGradient id="rlCalH" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6b7d"/><stop offset="1" stop-color="#d61f45"/></linearGradient><linearGradient id="rlGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3a3"/><stop offset="0.55" stop-color="#fbbf24"/><stop offset="1" stop-color="#d97706"/></linearGradient></defs><rect x="6" y="10" width="36" height="32" rx="7" fill="url(#rlCalP)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M6 17a7 7 0 0 1 7-7h22a7 7 0 0 1 7 7v4H6z" fill="url(#rlCalH)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><rect x="13" y="4.5" width="6" height="11" rx="3" fill="url(#rlGold)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><rect x="29" y="4.5" width="6" height="11" rx="3" fill="url(#rlGold)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 24.5l2.6 5.2 5.7.8-4.1 4 1 5.7-5.2-2.7-5.2 2.7 1-5.7-4.1-4 5.7-.8z" fill="url(#rlGold)" stroke="#0f1618" stroke-width="2.2" stroke-linejoin="round"/><path d="M10 14.5h28" stroke="#ffffff" stroke-opacity=".45" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="side-rail-lbl" id="loginCalendarLbl">Takvim</span>
+                <span class="notif-dot notif-dot--sm" id="loginCalendarDot" hidden>!</span>
+              </button>
+              <button type="button" class="side-rail-btn rail--cup" id="achievementsBtn" aria-label="Başarımlar">
+                <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rlCup" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f59e0b"/><stop offset="0.35" stop-color="#fff3a3"/><stop offset="0.7" stop-color="#fbbf24"/><stop offset="1" stop-color="#c2700a"/></linearGradient><linearGradient id="rlBase" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b5a2b"/><stop offset="1" stop-color="#4a2a12"/></linearGradient></defs><path d="M14 9c-6 0-9 3-8.5 7.5C6.2 22 10.5 25 15.5 25.5M34 9c6 0 9 3 8.5 7.5C41.8 22 37.5 25 32.5 25.5" fill="none" stroke="#0f1618" stroke-width="6" stroke-linecap="round"/><path d="M14 9c-6 0-9 3-8.5 7.5C6.2 22 10.5 25 15.5 25.5M34 9c6 0 9 3 8.5 7.5C41.8 22 37.5 25 32.5 25.5" fill="none" stroke="#fbbf24" stroke-width="2.6" stroke-linecap="round"/><path d="M12 6h24v9c0 8-5.4 14-12 14S12 23 12 15z" fill="url(#rlCup)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M21 28.5h6l1.5 6h-9z" fill="url(#rlCup)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><rect x="13" y="34" width="22" height="8" rx="2.5" fill="url(#rlBase)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><rect x="18" y="36.6" width="12" height="2.8" rx="1.2" fill="#fde68a"/><path d="M24 10.5l1.9 3.8 4.2.6-3 3 .7 4.2-3.8-2-3.8 2 .7-4.2-3-3 4.2-.6z" fill="#ffffff" stroke="#b45309" stroke-width="1.4" stroke-linejoin="round"/><path d="M15.5 8.5v6.5c0 2.5.6 4.6 1.7 6.4" stroke="#ffffff" stroke-opacity=".7" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                <span class="side-rail-lbl" id="achievementsLbl">Başarım</span>
+                <span class="notif-dot notif-dot--sm" id="achievementsDot" hidden>1</span>
+              </button>
+            </div>
+            <!-- Right rail: Statistics & Pets -->
+            <div class="play-side-rail play-side-rail--right" id="playSideRailRight">
+              <button type="button" class="side-rail-btn rail--stats" id="statsBtn" aria-label="İstatistikler">
+                <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rlB1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7dd3fc"/><stop offset="1" stop-color="#2563eb"/></linearGradient><linearGradient id="rlB2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#86efac"/><stop offset="1" stop-color="#16a34a"/></linearGradient><linearGradient id="rlB3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><rect x="7" y="29" width="9" height="13" rx="2.5" fill="url(#rlB1)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><rect x="19.5" y="21" width="9" height="21" rx="2.5" fill="url(#rlB2)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><rect x="32" y="13" width="9" height="29" rx="2.5" fill="url(#rlB3)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M5 43.5h38" stroke="#0f1618" stroke-width="3" stroke-linecap="round"/><path d="M7 22L18 13l7 5 11-11" fill="none" stroke="#0f1618" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 22L18 13l7 5 11-11" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M30 5.5h8.5V14z" fill="#ef4444" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M9.5 31v8M22 23v16M34.5 15v24" stroke="#ffffff" stroke-opacity=".45" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <span class="side-rail-lbl" id="statsLbl">İstatistik</span>
+              </button>
+              <button type="button" class="side-rail-btn rail--pets" id="petsBtn" aria-label="Evcil Dostlar">
+                <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="rlPaw" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#ffe2c2"/><stop offset="0.6" stop-color="#f6a35c"/><stop offset="1" stop-color="#c2621f"/></radialGradient><radialGradient id="rlPad" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#ffd1e3"/><stop offset="1" stop-color="#ec4899"/></radialGradient></defs><path d="M24 22c6.5 0 13 6.6 13 12.6 0 4.6-3.6 7.4-7.8 7.4-2.4 0-3.6-1.2-5.2-1.2s-2.8 1.2-5.2 1.2c-4.2 0-7.8-2.8-7.8-7.4C11 28.6 17.5 22 24 22z" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 28c3.4 0 6.6 3.4 6.6 6.4 0 2.2-1.7 3.4-3.6 3.4-1.2 0-1.9-.7-3-.7s-1.8.7-3 .7c-1.9 0-3.6-1.2-3.6-3.4 0-3 3.2-6.4 6.6-6.4z" fill="url(#rlPad)"/><ellipse cx="9.5" cy="20" rx="4.6" ry="5.8" transform="rotate(-24 9.5 20)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="18" cy="11" rx="4.8" ry="6.2" transform="rotate(-8 18 11)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="30" cy="11" rx="4.8" ry="6.2" transform="rotate(8 30 11)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="38.5" cy="20" rx="4.6" ry="5.8" transform="rotate(24 38.5 20)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="18" cy="11.5" rx="2" ry="2.8" transform="rotate(-8 18 11.5)" fill="url(#rlPad)"/><ellipse cx="30" cy="11.5" rx="2" ry="2.8" transform="rotate(8 30 11.5)" fill="url(#rlPad)"/><ellipse cx="9.8" cy="20.4" rx="1.9" ry="2.6" transform="rotate(-24 9.8 20.4)" fill="url(#rlPad)"/><ellipse cx="38.2" cy="20.4" rx="1.9" ry="2.6" transform="rotate(24 38.2 20.4)" fill="url(#rlPad)"/></svg>
+                <span class="side-rail-lbl" id="petsLbl">Petler</span>
+              </button>
+              <button type="button" class="side-rail-btn rail--clan" id="clanBtn" aria-label="Klan">
+                <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rlCl1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#6d28d9"/></linearGradient><linearGradient id="rlCl2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><path d="M24 4l16 6v12c0 10-7 17.5-16 21.5C15 39.5 8 32 8 22V10z" fill="url(#rlCl1)" stroke="#0f1618" stroke-width="2.8" stroke-linejoin="round"/><path d="M15 31l18-18M33 31L15 13" stroke="#0f1618" stroke-width="6" stroke-linecap="round"/><path d="M15 31l18-18M33 31L15 13" stroke="url(#rlCl2)" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="22" r="4.2" fill="#fde68a" stroke="#0f1618" stroke-width="2.4"/><path d="M14 9.5l10-3.7 10 3.7" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="side-rail-lbl" id="clanLbl">Klan</span>
+              </button>
+            </div>
+
+            <div class="play-hero-stage" id="lobbyArenaCard">
+              <div class="arena-lock-overlay" id="lobbyLockOverlay" hidden>
+                <span id="lobbyLockText"></span>
+              </div>
+            </div>
+
+            <!-- Compact Hero Power Ribbon + Sculpted 3D Golden SAVAŞ CTA -->
+            <div class="play-bottom-cta">
+              <div class="lobby-hero-summary" id="lobbyHeroSummary"></div>
+              <button type="button" class="btn-fight-royal" id="playRunBtn">
+                <span class="btn-fight-icon" id="playBtnIcon" aria-hidden="true"></span>
+                <span id="playBtnLabel">SAVAŞ</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- TAB 4: HEROES HALL -->
+          <section class="tab-view tab-view--fill" id="tabHeroes" hidden aria-label="Kahramanlar">
+            <div class="hero-pedestal-stage" id="heroShowcase">
+              <canvas id="heroStageBg" class="hero-stage-bg" width="390" height="420" aria-hidden="true"></canvas>
+              <div class="hero-stage-bg-shade" aria-hidden="true"></div>
+              <div class="sunburst-bg" aria-hidden="true"></div>
+              <div class="stage-top-ribbon">
+                <span class="stage-ribbon-title" id="heroesTabTitle">KAHRAMANLAR</span>
+                <span class="lv-badge lv-badge--lg" id="showcaseLv">Lv.1</span>
+              </div>
+
+              <div class="pedestal-hero-wrap">
+                <canvas id="heroPedestalCanvas" class="pedestal-canvas" width="210" height="190" aria-hidden="true"></canvas>
+                <div class="pedestal-ring" aria-hidden="true"></div>
+              </div>
+
+              <div class="pedestal-nameplate">
+                <strong id="showcaseName">Okçu Woodie</strong>
+                <span id="showcaseRole">Menzilli Okçu</span>
+              </div>
+            </div>
+
+            <div class="rpg-shelf rpg-shelf--heroes">
+              <div class="showcase-stats" id="showcaseStats"></div>
+              <div class="showcase-cta-row" id="showcaseCtaRow"></div>
+
+              <div class="hero-subtabs" role="tablist" aria-label="Kahraman Görünümü">
+                <button type="button" class="hero-subtab is-active" id="heroSubtabRoster" data-hero-subtab="roster" role="tab" aria-selected="true">
+                  Kahramanlar
+                </button>
+                <button type="button" class="hero-subtab" id="heroSubtabCards" data-hero-subtab="cards" role="tab" aria-selected="false">
+                  Kartlar &amp; Bilgi
+                </button>
+              </div>
+
+              <div class="hero-subpanel" id="heroPanelRoster">
+                <div class="hero-tiles-grid" id="heroTilesGrid"></div>
+              </div>
+
+              <div class="hero-subpanel" id="heroPanelCards" hidden>
+                <div class="hero-passive-box">
+                  <span class="hero-passive-label" id="showcasePassiveLabel">PASİF YETENEK</span>
+                  <p class="showcase-passive" id="showcasePassive"></p>
+                </div>
+                <div class="hero-cards-section" id="showcaseHeroCards"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 5: PERMANENT TALENT HALL -->
+          <section class="tab-view tab-view--fill" id="tabTalents" hidden aria-label="Yetenek Ağacı">
+            <div class="talents-hero-banner">
+              <div class="sunburst-bg sunburst-bg--cool" aria-hidden="true"></div>
+              <h2 id="talentsTabTitle">YETENEK AĞACI</h2>
+              <span class="talents-total-pill" id="talentsTotalPill">Toplam Seviye: 0 / 70</span>
+            </div>
+            <div class="rpg-shelf rpg-shelf--scroll">
+              <div class="talents-grid" id="talentsGrid"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- 1:1 CUP HEROES DARK-SLATE 5-TAB BOTTOM BAR WITH DOBO VECTOR UI PACK ICONS -->
+        <nav class="lobby-tabbar" aria-label="Lobi sekmeleri">
+          <button type="button" class="ltab" data-tab="chest" id="ltabChest">
+            <span class="nav-art-ico" aria-hidden="true">
+              <img class="dobo-nav-ico" src="./assets/ui/dobo/icons/shop_icon_128px.png" alt="" />
+            </span>
+            <span id="chestNavLabel">Market</span>
+            <span class="notif-dot notif-dot--sm" id="chestDot" hidden>!</span>
+          </button>
+          <button type="button" class="ltab" data-tab="gear" id="ltabGear">
+            <span class="nav-art-ico" aria-hidden="true">
+              <img class="dobo-nav-ico" src="./assets/ui/dobo/icons/armor_icon_128px.png" alt="" />
+            </span>
+            <span id="gearNavLabel">Ekipman</span>
+            <span class="notif-dot notif-dot--sm" id="gearDot" hidden>!</span>
+          </button>
+          <button type="button" class="ltab ltab--fight is-active" data-tab="play" id="ltabPlay">
+            <span class="nav-art-ico" aria-hidden="true">
+              <img class="dobo-nav-ico" src="./assets/ui/dobo/icons/adventure_icon_128px.png" alt="" />
+            </span>
+            <span id="playNavLabel">SAVAŞ</span>
+          </button>
+          <button type="button" class="ltab" data-tab="heroes" id="ltabHeroes">
+            <span class="nav-art-ico" aria-hidden="true">
+              <img class="dobo-nav-ico" src="./assets/ui/dobo/icons/sword_icon_128px.png" alt="" />
+            </span>
+            <span id="heroesNavLabel">Kahraman</span>
+          </button>
+          <button type="button" class="ltab" data-tab="talents" id="ltabTalents">
+            <span class="nav-art-ico" aria-hidden="true">
+              <img class="dobo-nav-ico" src="./assets/ui/dobo/icons/skills_icon_128px.png" alt="" />
+            </span>
+            <span id="talentsNavLabel">Yetenek</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- =========================================================
+           SCREEN 2: 1:1 CUP HEROES BATTLE + UNDERGROUND CAVERN SCREEN
+           ========================================================= -->
+      <div class="battle-screen" id="battleScreen" hidden>
+        <main class="stage-layer">
+          <canvas
+            id="cupCanvas"
+            aria-label="Kupa Krallığı savaş ve kupa döküm alanı. Kupa dökümünde parmağınızla sağa-sola kaydırıp bırakın."
+          ></canvas>
+
+          <!-- 1:1 CUP HEROES BATTLE TOP HUD (Screenshots 2, 5, 6, 7, 8, 10!) -->
+          <header class="floating-hud">
+            <div class="ch-hud-row">
+              <!-- Top-Left Stacked White Ball + Purple Star Gem Pills -->
+              <div class="ch-res-stack">
+                <div class="ch-pill">
+                  <span class="ch-ball-dot" aria-hidden="true"></span>
+                  <strong id="battleBallValue">0</strong>
+                </div>
+                <div class="ch-pill ch-pill--gold" id="battleGoldPill">
+                  <img class="ch-pill-ico" src="./assets/ui/dobo/icons/coin_icon_128px.png" alt="" aria-hidden="true" />
+                  <strong id="battleGoldHud">0</strong>
+                </div>
+                <div class="ch-pill" id="battleStarPill" hidden>
+                  <span class="ch-star-orb" aria-hidden="true">✦</span>
+                  <strong id="battleStarValue">0</strong>
+                </div>
+              </div>
+
+              <!-- Top-Center WAVE 3/10 + Red Striped Progress Bar + Red Cup Icon -->
+              <div class="ch-wave-box" id="waveHeaderBox">
+                <div class="ch-wave-title" id="stagePill">DALGA 1/10</div>
+                <div class="ch-wave-bar-wrap">
+                  <div class="ch-wave-track">
+                    <div class="ch-wave-fill" id="waveProgressFill" style="width: 10%"></div>
+                    <div class="ch-wave-ticks" aria-hidden="true"></div>
+                  </div>
+                  <div class="ch-wave-miniboss" aria-hidden="true">☠</div>
+                  <div class="ch-wave-pointer" id="wavePointer" style="left: 10%"></div>
+                  <div class="ch-mini-red-cup" aria-hidden="true"></div>
+                </div>
+                <div class="ch-wave-sub" id="battleChapterLabel"></div>
+              </div>
+
+              <!-- Top-Right x1/x2 Speed Pill + White Pause Bars -->
+              <div class="ch-right-controls">
+                <button type="button" class="ch-speed-btn" id="speedBtn" aria-label="Oyun hızı">x1 ▶▶</button>
+                <button type="button" class="ch-pause-btn" id="pauseBtn" aria-label="Duraklat">
+                  <span></span><span></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Boss HP Bar (only shown on Boss waves!) -->
+            <div class="boss-banner" id="bossBanner" hidden>
+              <div class="boss-meta">
+                <span id="bossNameText">BOSS</span>
+                <span id="bossHpText">0/0</span>
+              </div>
+              <div class="boss-track"><div class="boss-fill" id="bossFill"></div></div>
+            </div>
+          </header>
+
+          <!-- Cinematic Painted-Portrait Story Dialogue Banner -->
+          <div class="story-dialogue" id="storyDialogue" hidden>
+            <div class="story-portrait-frame">
+              <canvas id="storyPortraitCanvas" class="story-portrait-canvas" width="76" height="76" aria-hidden="true"></canvas>
+            </div>
+            <div class="story-card-body">
+              <div class="story-card-head">
+                <span class="story-speaker-tag" id="storySpeaker">PRENSES ALANA</span>
+                <span class="story-skip-hint" id="storySkipHint">Dokun ▶</span>
+              </div>
+              <p class="story-box-text" id="storyBoxText"></p>
+            </div>
+          </div>
+
+          <!-- Skip Intro Cutscene Button (Bottom-Right during Story Cutscene — Exact Cup Heroes!) -->
+          <button type="button" class="story-skip-btn" id="storySkipBtn" hidden>
+            <span id="storySkipBtnLabel">Geç</span> ≫
+          </button>
+
+          <!-- Floating Stage Toast -->
+          <div class="toast-banner" id="toastBanner" role="status" aria-live="polite" hidden></div>
+
+          <!-- Hidden compatibility hooks -->
+          <span id="chapterPill" hidden></span>
+          <span id="battleGoldValue" hidden></span>
+          <div id="stageTrack" hidden></div>
+          <div id="pourBar" hidden><span id="pourPromptText"></span><button type="button" id="pourBtn"></button></div>
+
+          <!-- Phase 3: 1:1 CUP HEROES 3-CARD SKILL SHOP OVER DARK CAVERN (Screenshots 5, 7, 8, 10!) -->
+          <section class="ch-shop-overlay" id="shopOverlay" hidden aria-label="Yetenek Kartı Seçimi">
+            <div class="ch-cards-row" id="shopCardsList"></div>
+
+            <div class="ch-shop-controls">
+              <button type="button" class="ch-get-all-btn" id="getAllBtn">
+                <span id="getAllLabel">HEPSİNİ AL</span>
+                <span class="ch-ad-badge" id="getAllAdBadge">
+                  <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 4.5l10 5.5-10 5.5v-11z"/></svg>
+                  <span id="getAllAdTag">REKLAM</span>
+                </span>
+              </button>
+
+              <div class="ch-shop-bottom-row">
+                <button type="button" class="ch-refresh-btn" id="rerollBtn">
+                  <span id="rerollLabel">YENİLE</span>
+                  <span class="ch-ball-dot ch-ball-dot--sm" aria-hidden="true"></span>
+                  <strong id="rerollCostText">20</strong>
+                </button>
+                <button type="button" class="ch-next-btn" id="nextWaveBtn">GEÇ ▶</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- 1:1 CUP HEROES SLIDE-UP 4x4 WOODEN SKILL INVENTORY DRAWER (Screenshot 6!) -->
+          <div class="deck-drawer-panel" id="deckDrawerPanel" hidden aria-label="Aktif Beceri Envanteri">
+            <button type="button" class="deck-drawer-handle" id="deckDrawerCloseBtn" aria-label="Envanteri Kapat">
+              <span class="deck-cards-ico" aria-hidden="true"></span>
+            </button>
+            <div class="deck-grid-4x4" id="deckGrid4x4"></div>
+            <div class="deck-drawer-footer">
+              <span class="deck-stat-summary" id="deckStatSummary"></span>
+              <button type="button" class="deck-details-btn" id="deckDetailsBtn">Detaylar</button>
+            </div>
+          </div>
+
+          <!-- Active Combat Strike Timing Bar & VUR! Button -->
+          <div class="combat-strike-bar" id="combatStrikeBar" hidden aria-label="Saldırı Kontrolü">
+            <div class="strike-timing-wrap" id="strikeTimingWrap">
+              <div class="strike-timing-track">
+                <div class="strike-zone-good"></div>
+                <div class="strike-zone-perfect"></div>
+                <div class="strike-cursor" id="strikeCursor" style="left: 12%"></div>
+              </div>
+              <div class="strike-timing-labels">
+                <span>İYİ ×1.2 • +1⚪</span>
+                <span class="is-gold">★ MÜKEMMEL ×1.5 • +2⚪</span>
+                <span>İYİ ×1.2 • +1⚪</span>
+              </div>
+            </div>
+            <div class="strike-controls-row">
+              <button type="button" class="strike-btn" id="strikeBtn">
+                <span class="strike-btn-ico">⚔</span>
+                <span id="strikeBtnLabel">VUR!</span>
+              </button>
+              <button type="button" class="strike-super-btn" id="superBtn" aria-label="Süper Saldırı" disabled>
+                <span class="super-fill" id="superFill"></span>
+                <span class="super-lbl" id="superLbl">⚡ 0%</span>
+              </button>
+              <button type="button" class="strike-auto-btn" id="autoBattleBtn" aria-pressed="false">OTO</button>
+            </div>
+          </div>
+
+          <!-- Compact Live Combat Stat Bar (shown neatly in the compact footer during walk/combat!) -->
+          <div class="battle-stat-strip" id="battleStatStrip" hidden aria-label="Savaş İstatistikleri">
+            <div class="bs-hp-row">
+              <span class="bs-hp-ico" id="bsHpIco" aria-hidden="true"></span>
+              <div class="bs-hp-track">
+                <div class="bs-hp-fill" id="bsHpFill" style="width:100%"></div>
+                <span class="bs-hp-txt" id="bsHpChip">CAN 268</span>
+              </div>
+            </div>
+            <div class="bs-chip-row">
+              <span class="bs-chip bs-chip--atk"><span class="bs-ico" id="bsAtkIco" aria-hidden="true"></span><b id="bsAtkChip">34</b></span>
+              <span class="bs-chip bs-chip--arm"><span class="bs-ico" id="bsArmIco" aria-hidden="true"></span><b id="bsArmChip">%3</b></span>
+              <span class="bs-chip bs-chip--crit"><span class="bs-ico" id="bsCritIco" aria-hidden="true"></span><b id="bsCritChip">%12</b></span>
+            </div>
+            <div class="bs-skill-row" id="bsSkillRow"></div>
+          </div>
+
+          <!-- Bottom-Center Wooden Deck Toggle Button (Always docked cleanly at bottom of cavern!) -->
+          <button
+            type="button"
+            class="ch-deck-toggle-btn"
+            id="liveSkillsBtn"
+            aria-label="Aktif savaş becerileri envanteri"
+          >
+            <img class="px-ico px-ico--lg" src="./assets/ui/base01/icon-bag.png" alt="" aria-hidden="true" />
+            <span class="ch-deck-count" id="liveSkillsCount" hidden>0</span>
+          </button>
+          <div id="liveSkillsList" hidden></div>
+
+          <!-- 1:1 CUP HEROES CHAPTER COMPLETE GOLDEN RIBBON OVERLAY -->
+          <div class="chapter-complete-overlay" id="chapterCompleteOverlay" hidden>
+            <div class="cc-princess-medallion" id="ccHeroArt">
+              <canvas id="ccPortraitCanvas" class="story-portrait-canvas" width="108" height="108" aria-hidden="true"></canvas>
+            </div>
+            <div class="cc-ribbon">
+              <h2 id="ccTitle">BÖLÜM TAMAMLANDI</h2>
+            </div>
+            <p class="cc-victory-quote" id="ccVictoryQuote"></p>
+            <div class="cc-rewards-label" id="ccRewardsLabel">ÖDÜLLER</div>
+            <div class="cc-reward-plaque">
+              <div class="cc-reward-item">
+                <span class="ch-star-orb ch-star-orb--lg" aria-hidden="true">✦</span>
+                <strong id="ccGemsReward">+45</strong>
+              </div>
+              <div class="cc-reward-item">
+                <span class="ico-slot" data-icon="coin"></span>
+                <strong id="ccGoldReward">+165</strong>
+              </div>
+            </div>
+            <div class="cc-gear-drop" id="ccGearDropReward" hidden></div>
+            <div class="cc-card-reward" id="ccCardReward" hidden></div>
+            <div class="cc-tap-hint" id="ccTapHint">Devam etmek için dokun</div>
+          </div>
+        </main>
+      </div>
+    </div>
+
+    <!-- HARİTA / BÖLÜM SEÇİM EKRANI -->
+    <dialog id="chapterSelectDialog" class="modal-dialog" closedby="any" aria-labelledby="chapterSelectTitle">
+      <div class="modal-card map-select-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="chapterSelectTitle">HARİTA SEÇİMİ</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="chapterSelectDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body map-select-body">
+          <div class="map-seasons-list" id="mapSeasonsList"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- KUPA BİLETİ / 50-TIER BATTLE PASS MODAL (FREE + PREMIUM TRACK) -->
+    <dialog id="battlePassDialog" class="modal-dialog" closedby="any" aria-labelledby="bpTitle">
+      <div class="modal-card bp-card">
+        <div class="modal-header modal-header--blue">
+          <div class="bp-header-title-wrap">
+            <h2 id="bpTitle">KUPA BİLETİ • SEZON 1</h2>
+            <span class="bp-season-pill">50 SEVİYE • 28 GÜN</span>
+          </div>
+          <button type="button" class="modal-close-btn" data-close-dialog="battlePassDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="bp-hero-bar">
+          <div class="bp-hero-info">
+            <strong id="bpModalStatus">Seviye 1 / 50</strong>
+            <div class="bp-modal-xp-track">
+              <div class="bp-modal-xp-fill" id="bpModalXpFill" style="width: 30%"></div>
+            </div>
+            <span id="bpModalSub">Düşman yenerek ve bölüm geçerek ödülleri aç!</span>
+          </div>
+          <div class="bp-hero-actions">
+            <button type="button" class="bp-claim-all-btn" id="bpClaimAllBtn" hidden>TÜMÜNÜ AL</button>
+            <button type="button" class="store-price-btn store-price-btn--gold" id="bpBuyPremiumBtn">
+              <span class="bp-prem-lbl">KRALİYET BİLETİ</span>
+              <strong>199,99₺</strong>
+            </button>
+          </div>
+        </div>
+        <div class="bp-track-headers">
+          <span>SEVİYE</span>
+          <span>ÜCRETSİZ YOL</span>
+          <span class="bp-prem-col-head">KRALİYET (PREMIUM)</span>
+        </div>
+        <div class="modal-body bp-body">
+          <div class="bp-tiers-list" id="bpTiersList"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- PLAYER PROFILE & LEVEL TRACK MODAL (Opened from Top-Left Level Bar) -->
+    <dialog id="leaderboardDialog" class="modal-dialog" closedby="any" aria-labelledby="leaderboardTitle">
+      <div class="modal-card leaderboard-card pf-card">
+        <h2 id="leaderboardTitle" class="pf-sr">PROFİL</h2>
+        <div class="pf-hero">
+          <div class="pf-hero-swirl" aria-hidden="true"></div>
+          <div class="pf-hero-arch" aria-hidden="true"></div>
+          <button type="button" class="pf-close" data-close-dialog="leaderboardDialog" aria-label="Kapat">✕</button>
+          <div class="pf-avatar">
+            <canvas id="pfAvatarCanvas" width="68" height="68" aria-hidden="true"></canvas>
+            <span class="pf-avatar-stars" aria-hidden="true">★★★</span>
+            <span class="pf-avatar-edit" aria-hidden="true">✎</span>
+          </div>
+          <div class="pf-name" id="pfName">KupaAvcısı</div>
+        </div>
+        <div class="pf-power">
+          <div class="pf-power-plate">
+            <span class="pf-power-lbl">Savaş Gücü</span>
+            <strong id="pfPower">0</strong>
+            <span class="pf-info" aria-hidden="true">i</span>
+          </div>
+          <p class="pf-power-hint">Seviye atlayarak <b>mavi yıldız</b> topla, gücünü artır ve yeni özellikleri aç</p>
+        </div>
+        <div class="lb-profile-bar pf-name-bar">
+          <label class="lb-name-label" for="playerNameInput">Kullanıcı Adı</label>
+          <div class="lb-name-row">
+            <input id="playerNameInput" class="lb-name-input" type="text" maxlength="16" placeholder="Adını yaz..." />
+            <button type="button" class="btn-3d btn-3d--gold lb-save-btn" id="savePlayerNameBtn">Kaydet</button>
+          </div>
+        </div>
+        <div class="pf-track" id="pfTrack"></div>
+      </div>
+    </dialog>
+
+    <!-- DEDICATED GLOBAL & TR LEADERBOARD MODAL (Opened from Trophy Button) -->
+    <dialog id="rankDialog" class="modal-dialog" closedby="any" aria-labelledby="rankDialogTitle">
+      <div class="modal-card leaderboard-card rank-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="rankDialogTitle">🏆 SIRALAMA</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="rankDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="lb-profile-bar">
+          <div class="lb-my-summary" id="lbMySummary">Sıralaman: #12 • Güç: 1.420 • S1 B1</div>
+        </div>
+        <div class="bestiary-tabs" role="tablist">
+          <button type="button" class="bestiary-tab is-active" data-lb-tab="global">Küresel Top 20</button>
+          <button type="button" class="bestiary-tab" data-lb-tab="tr">Türkiye Ligi</button>
+        </div>
+        <div class="modal-body lb-body">
+          <div class="lb-list" id="leaderboardList"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- BESTIARY / ENEMY & HERO ENCYCLOPEDIA MODAL -->
+    <dialog id="bestiaryDialog" class="modal-dialog" closedby="any" aria-labelledby="bestiaryTitle">
+      <div class="modal-card bestiary-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="bestiaryTitle">DÜŞMAN &amp; KARAKTER ANSİKLOPEDİSİ</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="bestiaryDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="bestiary-tabs" role="tablist">
+          <button type="button" class="bestiary-tab is-active" data-bestiary-tab="enemies">Düşmanlar</button>
+          <button type="button" class="bestiary-tab" data-bestiary-tab="bosses">Bosslar</button>
+          <button type="button" class="bestiary-tab" data-bestiary-tab="heroes">Kahramanlar</button>
+        </div>
+        <div class="modal-body bestiary-body">
+          <div class="bestiary-grid" id="bestiaryGrid"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- MILESTONE QUESTS MODAL -->
+    <dialog id="questsDialog" class="modal-dialog" closedby="any" aria-labelledby="questsTitle">
+      <div class="modal-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="questsTitle">GÖREVLER</h2>
+          <span class="modal-pill" id="questsGemPill"></span>
+          <button type="button" class="modal-close-btn" data-close-dialog="questsDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="quests-list" id="questsList"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- 7-DAY LOGIN CALENDAR -->
+    <dialog id="loginCalendarDialog" class="modal-dialog" closedby="any" aria-labelledby="loginCalendarTitle">
+      <div class="modal-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="loginCalendarTitle">GİRİŞ TAKVİMİ</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="loginCalendarDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="login-cal-sub" id="loginCalendarSub"></p>
+          <div class="login-cal-grid" id="loginCalendarGrid"></div>
+          <button type="button" class="btn-3d btn-3d--green login-cal-claim" id="loginCalendarClaimBtn">AL</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ACHIEVEMENTS -->
+    <dialog id="achievementsDialog" class="modal-dialog" closedby="any" aria-labelledby="achievementsTitle">
+      <div class="modal-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="achievementsTitle">BAŞARIMLAR</h2>
+          <span class="modal-pill" id="achievementsPill"></span>
+          <button type="button" class="modal-close-btn" data-close-dialog="achievementsDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="quests-list" id="achievementsList"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- LIFETIME STATISTICS -->
+    <dialog id="statsDialog" class="modal-dialog" closedby="any" aria-labelledby="statsTitle">
+      <div class="modal-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="statsTitle">İSTATİSTİKLER</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="statsDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="stats-grid" id="statsGrid"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="eventDialog" class="modal-dialog" aria-labelledby="eventTitle">
+      <div class="modal-card pf-card ev-card">
+        <div class="pf-hero ev-hero" id="evHero">
+          <div class="pf-hero-swirl" aria-hidden="true"></div>
+          <div class="pf-hero-arch" aria-hidden="true"></div>
+          <div class="ev-art" id="eventIco" aria-hidden="true"></div>
+          <div class="pf-name" id="eventTitle">OLAY</div>
+        </div>
+        <div class="ev-body">
+          <p class="ev-desc" id="eventDesc"></p>
+          <div class="ev-choices" id="eventChoices"></div>
+          <p class="ev-result" id="eventResult" hidden></p>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="guildDialog" class="modal-dialog" closedby="any" aria-labelledby="gdName">
+      <div class="modal-card pf-card guild-card">
+        <div class="pf-hero gd-hero">
+          <div class="pf-hero-swirl" aria-hidden="true"></div>
+          <div class="pf-hero-arch" aria-hidden="true"></div>
+          <button type="button" class="pf-close" data-close-dialog="guildDialog" aria-label="Kapat">✕</button>
+          <div class="gd-crest" id="gdCrest" aria-hidden="true"></div>
+          <div class="pf-name" id="gdName">KLAN</div>
+        </div>
+        <div class="pf-power">
+          <div class="pf-power-plate">
+            <span class="pf-power-lbl" id="gdPlateLbl">Klan Puanı</span>
+            <strong id="gdPlateVal">0</strong>
+          </div>
+          <p class="pf-power-hint" id="gdHint"></p>
+        </div>
+        <div class="guild-body" id="guildBody"></div>
+      </div>
+    </dialog>
+
+    <dialog id="duelDialog" class="duel-dialog" aria-label="Düello">
+      <div class="duel-arena" id="duelArena">
+        <canvas id="duelCv" class="duel-cv" aria-hidden="true"></canvas>
+        <div class="duel-top">
+          <div class="duel-title">DÜELLO</div>
+          <div class="duel-names"><span id="duelMeName">Sen</span><b>VS</b><span id="duelOppName">Rakip</span></div>
+        </div>
+        <div class="duel-turn" id="duelTurn">SIRA SENDE</div>
+        <button type="button" class="duel-flee" id="duelFleeBtn" aria-label="Pes et">✕</button>
+        <div class="combat-strike-bar duel-strike" id="duelStrike">
+          <div class="strike-timing-wrap" id="duelTimingWrap">
+            <div class="strike-timing-track">
+              <div class="strike-zone-good"></div>
+              <div class="strike-zone-perfect"></div>
+              <div class="strike-cursor" id="duelCursor" style="left: 12%"></div>
+            </div>
+            <div class="strike-timing-labels">
+              <span>İYİ ×1.1</span>
+              <span class="is-gold">★ MÜKEMMEL ×1.7</span>
+              <span>İYİ ×1.1</span>
+            </div>
+          </div>
+          <div class="strike-controls-row">
+            <button type="button" class="strike-btn is-ready" id="duelAtkBtn"><span class="strike-btn-ico">⚔</span><span id="duelAtkLbl">VUR!</span></button>
+            <button type="button" class="strike-super-btn" id="duelSupBtn" aria-label="Süper" disabled>
+              <span class="super-fill" id="duelSupFill"></span>
+              <span class="super-lbl" id="duelSupLbl">⚡ 0%</span>
+            </button>
+            <button type="button" class="strike-auto-btn" id="duelDefBtn">SAVUN</button>
+          </div>
+        </div>
+        <div class="duel-result" id="duelResult" hidden>
+          <div class="duel-result-card">
+            <div class="duel-result-title" id="duelResultTitle">ZAFER!</div>
+            <div class="duel-result-sub" id="duelResultSub"></div>
+            <button type="button" class="btn-fight-royal duel-done" id="duelDoneBtn"><span>DEVAM</span></button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="petsDialog" class="modal-dialog" closedby="any" aria-labelledby="petsTitle">
+      <div class="modal-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="petsTitle">EVCİL DOSTLAR</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="petsDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="pets-hint" id="petsHint">Bir pet seç: kahramanının yanında dolaşır ve sana kalıcı bir bonus verir.</p>
+          <div id="petsMsg" class="pets-msg" hidden></div>
+          <div class="pets-list" id="petsList"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- ACTIVE IN-RUN SKILLS & 16-STAT BREAKDOWN SHEET -->
+    <dialog id="skillsDialog" class="modal-dialog" closedby="any" aria-labelledby="skillsTitle">
+      <div class="modal-card">
+        <div class="modal-header modal-header--green">
+          <h2 id="skillsTitle">AKTİF BECERİLER</h2>
+          <button type="button" class="modal-close-btn" data-close-dialog="skillsDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="live-stats-grid" id="liveStatsGrid"></div>
+          <h3 class="sheet-subtitle" id="pickedSkillsTitle">Bu Turdaki Kartların</h3>
+          <div class="picked-skills-grid" id="pickedSkillsGrid"></div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- SETTINGS / PAUSE MODAL -->
+    <dialog id="settingsDialog" class="modal-dialog settings-dialog" closedby="any" aria-labelledby="settingsTitle">
+      <div class="modal-card settings-card">
+        <div class="settings-header">
+          <div class="settings-header-title">
+            <span class="settings-gear-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+              </svg>
+            </span>
+            <h2 id="settingsTitle">AYARLAR</h2>
+          </div>
+          <button type="button" class="settings-close-x" data-close-dialog="settingsDialog" aria-label="Kapat">✕</button>
+        </div>
+        <div class="modal-body settings-body">
+          <div class="setting-row">
+            <span class="setting-label" id="langLabel">Dil</span>
+            <div class="segmented" role="group" aria-labelledby="langLabel">
+              <button type="button" class="seg-btn" data-lang="tr">TR</button>
+              <button type="button" class="seg-btn" data-lang="en">EN</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="soundLabel">Ses Efektleri</span>
+            <button type="button" class="toggle-btn" id="soundToggleBtn" aria-pressed="true">Açık</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="hapticsLabel">Titreşim</span>
+            <button type="button" class="toggle-btn" id="hapticsToggleBtn" aria-pressed="true">Açık</button>
+          </div>
+          <div class="account-box" id="accountBox">
+            <div class="account-head">
+              <span class="account-title" id="accountTitle">HESAP & BULUT KAYIT</span>
+              <span class="account-status" id="accountStatus">Giriş yapılmadı</span>
+            </div>
+            <p class="account-hint" id="accountHint">Hesabına bağla: oyunu silip yeniden yüklesen de ilerlemen geri gelir.</p>
+            <div class="account-btns" id="accountSignedOut">
+              <button type="button" class="account-btn account-btn--google" id="googleSignInBtn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.4-1.7 4.1-5.5 4.1-3.3 0-6-2.7-6-6.1s2.7-6.1 6-6.1c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.4 12 2.4 6.9 2.4 2.8 6.6 2.8 12s4.1 9.6 9.2 9.6c5.3 0 8.8-3.7 8.8-9 0-.6-.1-1.1-.2-1.6H12z"/></svg>
+                <span>Google ile Giriş</span>
+              </button>
+              <button type="button" class="account-btn account-btn--apple" id="appleSignInBtn">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9-.1 0-2.7-1-2.7-4.1zM13.9 4.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.1.1 2.3-.6 3-1.5z"/></svg>
+                <span>Apple ile Giriş</span>
+              </button>
+            </div>
+            <div class="account-btns" id="accountSignedIn" hidden>
+              <button type="button" class="account-btn account-btn--sync" id="cloudBackupBtn"><span>☁ Şimdi Yedekle</span></button>
+              <button type="button" class="account-btn account-btn--out" id="cloudSignOutBtn"><span>Çıkış Yap</span></button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="resetSaveLabel">Oyunu Sıfırla</span>
+            <button type="button" class="toggle-btn toggle-btn--danger" id="resetSaveBtn">Sıfırla</button>
+          </div>
+          <div class="setting-row">
+            <span class="setting-label" id="appVersionLabel">Sürüm: v...</span>
+            <button type="button" class="toggle-btn" id="checkUpdateBtn">Kontrol Et</button>
+          </div>
+          <div class="modal-actions settings-actions" id="battlePauseActions" hidden>
+            <button type="button" class="btn-3d btn-3d--blue" id="restartChapterBtn">Bölümü Yenile</button>
+            <button type="button" class="btn-3d settings-exit-btn" id="backToLobbyBtn">Ana Menü</button>
+          </div>
+          <button type="button" class="btn-3d btn-3d--green settings-resume-btn" data-close-dialog="settingsDialog" id="settingsCloseBtn">Devam Et</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- DEFEAT MODAL -->
+    <dialog id="resultDialog" class="modal-dialog defeat-dialog" closedby="none" aria-labelledby="resultTitle">
+      <div class="modal-card defeat-card">
+        <div class="defeat-hero-banner">
+          <div class="defeat-emblem" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <circle cx="24" cy="24" r="21" fill="rgba(220,38,38,0.22)" stroke="#F87171" stroke-width="2.5"/>
+              <path d="M16 20c0-5 3.6-8.5 8-8.5s8 3.5 8 8.5c0 3.2-1.4 5.4-3 6.8V31a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2v-4.2c-1.6-1.4-3-3.6-3-6.8Z" fill="#FEE2E2" stroke="#7F1D1D" stroke-width="2.2"/>
+              <circle cx="20.5" cy="20.5" r="2.2" fill="#7F1D1D"/>
+              <circle cx="27.5" cy="20.5" r="2.2" fill="#7F1D1D"/>
+              <path d="M21 31v-3m3 3v-3m3 3v-3" stroke="#7F1D1D" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <h2 class="defeat-title" id="resultTitle">YENİLDİN!</h2>
+          <span class="defeat-wave-pill" id="resultWavePill">BÖLÜM 1 • DALGA 1/10</span>
+        </div>
+        <div class="modal-body defeat-body">
+          <p class="defeat-sub" id="resultSub"></p>
+          <div class="defeat-rewards-row">
+            <div class="defeat-reward-tile defeat-reward-tile--gold" id="resultGoldBox"></div>
+            <div class="defeat-reward-tile defeat-reward-tile--gem" id="resultGemsBox"></div>
+          </div>
+          <button type="button" class="btn-3d btn-3d--green result-revive-btn" id="resultReviveBtn">
+            <span class="result-revive-stack">
+              <span class="result-revive-top">
+                <span class="result-revive-label" id="resultReviveLabel">CANLAN &amp; DEVAM ET</span>
+                <span class="ch-ad-badge">
+                  <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 4.5l10 5.5-10 5.5v-11z"/></svg>
+                  <span id="resultReviveAdTag">REKLAM</span>
+                </span>
+              </span>
+              <span class="result-revive-hint" id="resultReviveHint">Tam canla kaldığın dalgadan devam et</span>
+            </span>
+          </button>
+          <div class="modal-actions defeat-actions">
+            <button type="button" class="btn-3d defeat-lobby-btn" id="resultLobbyBtn">Ana Menü</button>
+            <button type="button" class="btn-3d btn-3d--blue" id="resultPrimaryBtn">Tekrar Dene</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- REWARDED VIDEO AD MODAL (Web preview; auto-bridges to native AdMob on Android/iOS!) -->
+    <dialog id="rewardedAdDialog" class="modal-dialog ad-dialog" closedby="none" aria-labelledby="adTitle">
+      <div class="modal-card ad-modal-card">
+        <div class="ad-top-bar">
+          <span class="ad-pill-tag">AD</span>
+          <strong id="adTitle">ÖDÜLLÜ REKLAM</strong>
+          <span class="ad-timer" id="adTimerText">Ödül için 5 sn...</span>
+        </div>
+        <div class="ad-stage-preview">
+          <div class="ad-play-pulse" aria-hidden="true">▶</div>
+          <p id="adSub">3 Yetenek Kartının Tamamını Kazanmak İçin Reklamı İzle!</p>
+          <div class="ad-progress-track">
+            <div class="ad-progress-fill" id="adProgressFill" style="width: 0%"></div>
+          </div>
+        </div>
+        <div class="ad-actions">
+          <button type="button" class="btn-3d btn-3d--blue" id="adCloseBtn">Kapat (Ödül Yok)</button>
+          <button type="button" class="btn-3d btn-3d--green" id="adClaimBtn" hidden disabled>3 KARTI AL!</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- CHAPTER 5 MILESTONE USERNAME SELECTION MODAL -->
+    <dialog id="usernamePromptDialog" class="modal-dialog username-dialog" closedby="none" aria-labelledby="usernamePromptTitle">
+      <div class="modal-card username-card">
+        <div class="modal-header modal-header--blue">
+          <h2 id="usernamePromptTitle">👑 KULLANICI ADI SEÇ</h2>
+        </div>
+        <div class="modal-body username-body">
+          <p class="username-sub" id="usernamePromptSub">5. Bölüme ulaştın! Liderlik tablosunda ve profilinde görünecek adını belirle:</p>
+          <input
+            type="text"
+            id="ch5UsernameInput"
+            class="username-input"
+            maxlength="16"
+            autocomplete="off"
+            placeholder="Kahraman Adın..."
+          />
+          <button type="button" class="btn-3d btn-3d--green username-save-btn" id="ch5UsernameSaveBtn">Kaydet ve Devam Et</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Kupa Krallığı</string>
+    <string name="title_activity_main">Kupa Krallığı</string>
+    <string name="package_name">com.kupakralligi.game</string>
+    <string name="custom_url_scheme">com.kupakralligi.game</string>
+</resources>

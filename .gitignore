@@ -1,0 +1,20 @@
+# Bagimliliklar ve derleme ciktilari
+node_modules/
+dist/
+bundle.zip
+*.apk
+*.aab
+exports/
+
+# Android derleme ve gizli imza dosyalari (ASLA push'lanmaz)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
+
+# Sistem
+.DS_Store
+Thumbs.db

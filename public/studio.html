@@ -1,0 +1,704 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KUPA KRALLIĞI — Görsel Oyun Motoru (Studio)</title>
+    <style>
+      * { box-sizing: border-box; }
+      :root {
+        --bg: #0c1218;
+        --panel: #131c26;
+        --card: #1a2634;
+        --border: rgba(148, 163, 184, 0.2);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #facc15;
+        --cyan: #38bdf8;
+        --green: #22c55e;
+        --red: #ef4444;
+      }
+      html, body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        overflow: hidden;
+      }
+      .studio-shell {
+        display: grid;
+        grid-template-columns: 1fr 410px;
+        grid-template-rows: 54px 1fr;
+        height: 100vh;
+      }
+      .topbar {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 18px;
+        background: #0f1720;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-weight: 800;
+        font-size: 1rem;
+        letter-spacing: 0.03em;
+      }
+      .brand-badge {
+        padding: 3px 9px;
+        border-radius: 7px;
+        background: linear-gradient(135deg, #facc15, #ea580c);
+        color: #141218;
+        font-size: 0.72rem;
+        font-weight: 900;
+      }
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .btn {
+        border: 1px solid var(--border);
+        background: var(--card);
+        color: var(--text);
+        padding: 7px 13px;
+        border-radius: 9px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        cursor: pointer;
+        transition: transform 0.1s ease, filter 0.12s ease;
+      }
+      .btn:hover { filter: brightness(1.12); }
+      .btn:active { transform: scale(0.96); }
+      .btn--gold {
+        background: linear-gradient(180deg, #facc15, #d97706);
+        color: #141218;
+        border-color: rgba(254, 240, 138, 0.7);
+      }
+      .btn--green {
+        background: linear-gradient(180deg, #22c55e, #15803d);
+        border-color: rgba(134, 239, 172, 0.5);
+      }
+      .btn--blue {
+        background: linear-gradient(180deg, #38bdf8, #0284c7);
+        border-color: rgba(186, 230, 253, 0.5);
+      }
+      .btn--red {
+        background: linear-gradient(180deg, #ef4444, #b91c1c);
+        border-color: rgba(252, 165, 165, 0.45);
+      }
+
+      /* Left Stage Viewport */
+      .viewport-pane {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        padding: 14px;
+        background:
+          radial-gradient(circle at 50% 45%, rgba(56, 189, 248, 0.08), transparent 60%),
+          linear-gradient(180deg, #0b1117 0%, #090e14 100%);
+        overflow: hidden;
+      }
+      .device-bar {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .device-pill {
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: rgba(26, 38, 52, 0.75);
+        color: var(--muted);
+        font-size: 0.76rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .device-pill.is-active {
+        background: rgba(56, 189, 248, 0.2);
+        border-color: var(--cyan);
+        color: #e0f2fe;
+      }
+      .phone-bezel {
+        position: relative;
+        padding: 10px;
+        border-radius: 34px;
+        background: linear-gradient(180deg, #263240, #121922);
+        border: 2px solid rgba(148, 163, 184, 0.25);
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+        transition: width 0.2s ease, height 0.2s ease;
+      }
+      .phone-notch {
+        position: absolute;
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 108px;
+        height: 22px;
+        border-radius: 999px;
+        background: #06090d;
+        z-index: 5;
+        pointer-events: none;
+        box-shadow: 0 0 0 1px rgba(255,255,255,0.08);
+      }
+      .phone-notch.is-hidden { display: none; }
+      #gameFrame {
+        display: block;
+        width: 390px;
+        height: 700px;
+        border: none;
+        border-radius: 26px;
+        background: #000;
+      }
+
+      /* Right Inspector Panel */
+      .inspector-pane {
+        display: flex;
+        flex-direction: column;
+        background: var(--panel);
+        border-left: 1px solid var(--border);
+        overflow: hidden;
+      }
+      .insp-tabs {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border-bottom: 1px solid var(--border);
+        background: #0f1720;
+      }
+      .insp-tab {
+        padding: 11px 6px;
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        font-size: 0.78rem;
+        font-weight: 800;
+        cursor: pointer;
+        border-bottom: 2.5px solid transparent;
+      }
+      .insp-tab.is-active {
+        color: var(--accent);
+        border-bottom-color: var(--accent);
+        background: rgba(250, 204, 21, 0.06);
+      }
+      .insp-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .group {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .group-title {
+        font-size: 0.74rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--cyan);
+      }
+      .ctrl-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        font-size: 0.84rem;
+      }
+      .ctrl-row label {
+        color: #cbd5e1;
+        font-weight: 600;
+      }
+      .ctrl-row input[type="range"] {
+        width: 145px;
+        accent-color: var(--accent);
+      }
+      .ctrl-row input[type="color"] {
+        width: 42px;
+        height: 28px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: transparent;
+        cursor: pointer;
+      }
+      .ctrl-row input[type="number"] {
+        width: 110px;
+        padding: 5px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: #0f1720;
+        color: #fff;
+        font-weight: 700;
+      }
+      .preset-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 7px;
+      }
+      .btn-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .drop-zone {
+        border: 1.5px dashed rgba(56, 189, 248, 0.45);
+        border-radius: 10px;
+        padding: 12px;
+        text-align: center;
+        font-size: 0.8rem;
+        color: #bae6fd;
+        background: rgba(56, 189, 248, 0.06);
+        cursor: pointer;
+      }
+      .drop-zone:hover { background: rgba(56, 189, 248, 0.12); }
+      textarea#cssOutput {
+        width: 100%;
+        height: 240px;
+        background: #0a1017;
+        color: #a3e635;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px;
+        font-family: Consolas, monospace;
+        font-size: 0.76rem;
+        resize: vertical;
+      }
+      .toast {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 9px 18px;
+        border-radius: 999px;
+        background: #15803d;
+        color: #fff;
+        font-weight: 800;
+        font-size: 0.84rem;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+        z-index: 99;
+      }
+      .toast.show { opacity: 1; }
+      .tab-pane[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <div class="studio-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-badge">STUDIO</span>
+          <span>KUPA KRALLIĞI — Görsel Oyun Motoru</span>
+        </div>
+        <div class="top-actions">
+          <button class="btn" id="reloadGameBtn">↻ Oyunu Yenile</button>
+          <button class="btn btn--green" id="saveApplyBtn">✓ Kalıcı Kaydet</button>
+          <button class="btn btn--red" id="resetThemeBtn">Sıfırla</button>
+          <a class="btn btn--gold" href="/" target="_blank" style="text-decoration:none">Tam Ekran Aç ↗</a>
+        </div>
+      </header>
+
+      <main class="viewport-pane">
+        <div class="device-bar">
+          <button class="device-pill is-active" data-size="390x700" data-notch="1">iPhone (Çentikli)</button>
+          <button class="device-pill" data-size="360x660" data-notch="0">Android (Kompakt)</button>
+          <button class="device-pill" data-size="430x760" data-notch="1">Pro Max</button>
+          <button class="device-pill" id="toggleNotchBtn">Çentik: Açık</button>
+        </div>
+        <div class="phone-bezel">
+          <div class="phone-notch" id="phoneNotch"></div>
+          <iframe id="gameFrame" src="/" title="Kupa Krallığı Canlı Önizleme"></iframe>
+        </div>
+      </main>
+
+      <aside class="inspector-pane">
+        <nav class="insp-tabs">
+          <button class="insp-tab is-active" data-tab="ui">🎨 Arayüz</button>
+          <button class="insp-tab" data-tab="assets">🖼️ Görsel</button>
+          <button class="insp-tab" data-tab="game">⚔️ Oyun</button>
+          <button class="insp-tab" data-tab="code">📋 Kod</button>
+        </nav>
+
+        <div class="insp-body">
+          <!-- TAB 1: UI & THEME -->
+          <section class="tab-pane" id="pane-ui">
+            <div class="group">
+              <div class="group-title">Hazır Temalar</div>
+              <div class="preset-grid">
+                <button class="btn" data-preset="default">Koyu Cam (Varsayılan)</button>
+                <button class="btn" data-preset="forest">Zümrüt Orman</button>
+                <button class="btn" data-preset="frost">Buzul Mavi</button>
+                <button class="btn" data-preset="hell">Cehennem Lav</button>
+                <button class="btn" data-preset="royal">Altın Kraliyet</button>
+                <button class="btn" data-preset="neon">Mor Siber</button>
+              </div>
+            </div>
+
+            <div class="group">
+              <div class="group-title">Yerleşim & Ölçek (Canlı)</div>
+              <div class="ctrl-row">
+                <label>Üst HUD Boşluğu (<span id="valTop">28px</span>)</label>
+                <input type="range" id="ctrlTop" min="6" max="68" value="28" />
+              </div>
+              <div class="ctrl-row">
+                <label>Alt Sekme Boşluğu (<span id="valBot">10px</span>)</label>
+                <input type="range" id="ctrlBot" min="0" max="36" value="10" />
+              </div>
+              <div class="ctrl-row">
+                <label>Köşe Yuvarlaklığı (<span id="valRad">16px</span>)</label>
+                <input type="range" id="ctrlRad" min="4" max="28" value="16" />
+              </div>
+              <div class="ctrl-row">
+                <label>Yazı Boyutu (<span id="valFont">100%</span>)</label>
+                <input type="range" id="ctrlFont" min="85" max="115" value="100" />
+              </div>
+            </div>
+
+            <div class="group">
+              <div class="group-title">Renk Paleti (Canlı)</div>
+              <div class="ctrl-row">
+                <label>SAVAŞ Butonu (Üst)</label>
+                <input type="color" id="colCtaTop" value="#fde047" />
+              </div>
+              <div class="ctrl-row">
+                <label>SAVAŞ Butonu (Alt)</label>
+                <input type="color" id="colCtaBot" value="#ea580c" />
+              </div>
+              <div class="ctrl-row">
+                <label>Panel / Kart Zemin</label>
+                <input type="color" id="colPanel" value="#15242c" />
+              </div>
+              <div class="ctrl-row">
+                <label>Alt Menü Çubuğu</label>
+                <input type="color" id="colTabbar" value="#16332c" />
+              </div>
+              <div class="ctrl-row">
+                <label>Aktif Sekme Rengi</label>
+                <input type="color" id="colTabActive" value="#f59e0b" />
+              </div>
+              <div class="ctrl-row">
+                <label>XP / Dalga Barı</label>
+                <input type="color" id="colBar" value="#84cc16" />
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 2: LIVE PNG ASSET SWAPPER -->
+          <section class="tab-pane" id="pane-assets" hidden>
+            <div class="group">
+              <div class="group-title">Photoshop PNG Canlı Test</div>
+              <p style="margin:0;font-size:0.78rem;color:var(--muted);line-height:1.4">
+                Photoshop'ta çizdiğin şeffaf PNG buton veya paneli seç, oyunda anında nasıl durduğunu gör!
+              </p>
+              <div class="ctrl-row">
+                <label>Hedef Öğe</label>
+                <select id="assetTarget" style="padding:6px;border-radius:8px;background:#0f1720;color:#fff;border:1px solid var(--border)">
+                  <option value=".btn-fight-royal">Ana SAVAŞ Butonu</option>
+                  <option value=".chapter-crest-card">Bölüm Başlık Kartı</option>
+                  <option value=".lobby-tabbar">Alt Sekme Çubuğu</option>
+                  <option value=".ch-skill-card">Yetenek Kartı Çerçevesi</option>
+                  <option value=".settings-card">Ayarlar Paneli</option>
+                  <option value=".defeat-card">Yenilgi Paneli</option>
+                </select>
+              </div>
+              <label class="drop-zone" for="assetFileInput">
+                📁 PNG / JPG Seç ve Canlı Uygula
+                <input type="file" id="assetFileInput" accept="image/*" hidden />
+              </label>
+              <button class="btn btn--red" id="clearAssetsBtn">Özel Görselleri Temizle</button>
+            </div>
+          </section>
+
+          <!-- TAB 3: GAME & ECONOMY CONTROLS -->
+          <section class="tab-pane" id="pane-game" hidden>
+            <div class="group">
+              <div class="group-title">Altın & Elmas Yönetimi</div>
+              <div class="ctrl-row">
+                <label>Altın</label>
+                <input type="number" id="inpGold" min="0" step="100" />
+              </div>
+              <div class="ctrl-row">
+                <label>Elmas</label>
+                <input type="number" id="inpGems" min="0" step="10" />
+              </div>
+              <div class="btn-grid">
+                <button class="btn btn--gold" id="applyEconomyBtn">Değerleri Uygula</button>
+                <button class="btn" id="zeroGemsBtn">Elmas = 0 Yap</button>
+              </div>
+            </div>
+
+            <div class="group">
+              <div class="group-title">Bölüm & Kahraman Kilitleri</div>
+              <div class="btn-grid">
+                <button class="btn btn--blue" id="unlockChaptersBtn">Tüm Haritaları Aç (1-5)</button>
+                <button class="btn btn--green" id="unlockHeroesBtn">Tüm Kahramanları Aç</button>
+              </div>
+              <button class="btn btn--red" id="wipeSaveBtn">Kaydı Tamamen Sıfırla</button>
+            </div>
+          </section>
+
+          <!-- TAB 4: EXPORT CSS -->
+          <section class="tab-pane" id="pane-code" hidden>
+            <div class="group">
+              <div class="group-title">Üretilen Canlı CSS Kodu</div>
+              <textarea id="cssOutput" readonly></textarea>
+              <button class="btn btn--blue" id="copyCssBtn">📋 CSS Kodunu Kopyala</button>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <div class="toast" id="toast">Kaydedildi!</div>
+
+    <script>
+      const SAVE_KEY = 'cup_heroes_orig_save_v2';
+      const STUDIO_CSS_KEY = 'kupa_studio_css';
+      const STUDIO_STATE_KEY = 'kupa_studio_state';
+
+      const frame = document.getElementById('gameFrame');
+      const notch = document.getElementById('phoneNotch');
+      const toast = document.getElementById('toast');
+      const cssOutput = document.getElementById('cssOutput');
+
+      let customImages = {};
+
+      const state = {
+        top: 28,
+        bot: 10,
+        rad: 16,
+        font: 100,
+        ctaTop: '#fde047',
+        ctaBot: '#ea580c',
+        panel: '#15242c',
+        tabbar: '#16332c',
+        tabActive: '#f59e0b',
+        bar: '#84cc16',
+      };
+
+      const PRESETS = {
+        default: { top: 28, bot: 10, rad: 16, font: 100, ctaTop: '#fde047', ctaBot: '#ea580c', panel: '#15242c', tabbar: '#16332c', tabActive: '#f59e0b', bar: '#84cc16' },
+        forest:  { top: 28, bot: 10, rad: 18, font: 100, ctaTop: '#a3e635', ctaBot: '#15803d', panel: '#142a22', tabbar: '#0f281f', tabActive: '#22c55e', bar: '#4ade80' },
+        frost:   { top: 28, bot: 10, rad: 16, font: 100, ctaTop: '#7dd3fc', ctaBot: '#0284c7', panel: '#12263a', tabbar: '#0e2236', tabActive: '#38bdf8', bar: '#38bdf8' },
+        hell:    { top: 28, bot: 10, rad: 12, font: 100, ctaTop: '#fb923c', ctaBot: '#b91c1c', panel: '#2a1215', tabbar: '#220c0f', tabActive: '#ef4444', bar: '#f97316' },
+        royal:   { top: 28, bot: 10, rad: 18, font: 100, ctaTop: '#fef08a', ctaBot: '#b45309', panel: '#1c192e', tabbar: '#19142b', tabActive: '#facc15', bar: '#facc15' },
+        neon:    { top: 28, bot: 10, rad: 20, font: 100, ctaTop: '#e879f9', ctaBot: '#7e22ce', panel: '#1b1430', tabbar: '#160f29', tabActive: '#c084fc', bar: '#a855f7' },
+      };
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toast.classList.remove('show'), 1800);
+      }
+
+      function buildCss() {
+        let css = `/* Kupa Krallığı Studio Overrides */\n:root {\n  --hud-top-offset: max(${state.top}px, calc(env(safe-area-inset-top, 0px) + ${Math.max(4, state.top - 14)}px));\n  --hud-bottom-offset: max(${state.bot}px, calc(env(safe-area-inset-bottom, 0px) + 4px));\n}\n`;
+        css += `html { font-size: ${state.font}%; }\n`;
+        css += `.btn-fight-royal {\n  background: linear-gradient(180deg, ${state.ctaTop} 0%, ${state.ctaBot} 100%) !important;\n  border-radius: ${state.rad}px !important;\n}\n`;
+        css += `.lobby-hero-summary, .ch-skill-card, .settings-card, .defeat-card {\n  background: ${state.panel} !important;\n  border-radius: ${state.rad}px !important;\n}\n`;
+        css += `.lobby-tabbar { background: ${state.tabbar} !important; }\n`;
+        css += `.ltab.is-active, .ltab--fight.is-active {\n  background: linear-gradient(180deg, ${state.ctaTop} 0%, ${state.tabActive} 100%) !important;\n  border-radius: ${state.rad}px !important;\n}\n`;
+        css += `.xp-bar-fill, .ch-wave-fill { background: ${state.bar} !important; }\n`;
+        for (const [sel, dataUrl] of Object.entries(customImages)) {
+          css += `${sel} {\n  background-image: url("${dataUrl}") !important;\n  background-size: 100% 100% !important;\n  background-repeat: no-repeat !important;\n  border-color: transparent !important;\n}\n`;
+        }
+        return css;
+      }
+
+      function syncInputs() {
+        document.getElementById('ctrlTop').value = state.top;
+        document.getElementById('valTop').textContent = state.top + 'px';
+        document.getElementById('ctrlBot').value = state.bot;
+        document.getElementById('valBot').textContent = state.bot + 'px';
+        document.getElementById('ctrlRad').value = state.rad;
+        document.getElementById('valRad').textContent = state.rad + 'px';
+        document.getElementById('ctrlFont').value = state.font;
+        document.getElementById('valFont').textContent = state.font + '%';
+        document.getElementById('colCtaTop').value = state.ctaTop;
+        document.getElementById('colCtaBot').value = state.ctaBot;
+        document.getElementById('colPanel').value = state.panel;
+        document.getElementById('colTabbar').value = state.tabbar;
+        document.getElementById('colTabActive').value = state.tabActive;
+        document.getElementById('colBar').value = state.bar;
+      }
+
+      function pushLiveCss() {
+        const css = buildCss();
+        cssOutput.value = css;
+        if (frame.contentWindow) {
+          frame.contentWindow.postMessage({ type: 'STUDIO_CSS', css }, window.location.origin);
+        }
+      }
+
+      // Restore saved studio state
+      try {
+        const saved = JSON.parse(localStorage.getItem(STUDIO_STATE_KEY) || 'null');
+        if (saved) Object.assign(state, saved);
+      } catch {}
+      syncInputs();
+      frame.addEventListener('load', () => { pushLiveCss(); loadEconomyInputs(); });
+
+      // Wire UI sliders & pickers
+      const bind = (id, key, isNum) => {
+        document.getElementById(id).addEventListener('input', (e) => {
+          state[key] = isNum ? Number(e.target.value) : e.target.value;
+          syncInputs();
+          pushLiveCss();
+        });
+      };
+      bind('ctrlTop', 'top', true);
+      bind('ctrlBot', 'bot', true);
+      bind('ctrlRad', 'rad', true);
+      bind('ctrlFont', 'font', true);
+      bind('colCtaTop', 'ctaTop', false);
+      bind('colCtaBot', 'ctaBot', false);
+      bind('colPanel', 'panel', false);
+      bind('colTabbar', 'tabbar', false);
+      bind('colTabActive', 'tabActive', false);
+      bind('colBar', 'bar', false);
+
+      // Presets
+      document.querySelectorAll('[data-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          Object.assign(state, PRESETS[btn.dataset.preset]);
+          syncInputs();
+          pushLiveCss();
+          showToast('Tema uygulandı!');
+        });
+      });
+
+      // Inspector tabs
+      document.querySelectorAll('.insp-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.insp-tab').forEach((t) => t.classList.remove('is-active'));
+          tab.classList.add('is-active');
+          document.querySelectorAll('.tab-pane').forEach((p) => (p.hidden = p.id !== 'pane-' + tab.dataset.tab));
+          if (tab.dataset.tab === 'game') loadEconomyInputs();
+        });
+      });
+
+      // Device switcher
+      document.querySelectorAll('.device-pill[data-size]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('.device-pill[data-size]').forEach((b) => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          const [w, h] = btn.dataset.size.split('x');
+          frame.style.width = w + 'px';
+          frame.style.height = h + 'px';
+          notch.classList.toggle('is-hidden', btn.dataset.notch !== '1');
+        });
+      });
+      document.getElementById('toggleNotchBtn').addEventListener('click', (e) => {
+        const hidden = notch.classList.toggle('is-hidden');
+        e.target.textContent = hidden ? 'Çentik: Kapalı' : 'Çentik: Açık';
+      });
+
+      // Top actions
+      document.getElementById('reloadGameBtn').addEventListener('click', () => {
+        frame.contentWindow?.postMessage({ type: 'STUDIO_RELOAD' }, window.location.origin);
+      });
+      document.getElementById('saveApplyBtn').addEventListener('click', () => {
+        localStorage.setItem(STUDIO_CSS_KEY, buildCss());
+        localStorage.setItem(STUDIO_STATE_KEY, JSON.stringify(state));
+        pushLiveCss();
+        showToast('Oyuna kalıcı olarak kaydedildi!');
+      });
+      document.getElementById('resetThemeBtn').addEventListener('click', () => {
+        localStorage.removeItem(STUDIO_CSS_KEY);
+        localStorage.removeItem(STUDIO_STATE_KEY);
+        customImages = {};
+        Object.assign(state, PRESETS.default);
+        syncInputs();
+        frame.contentWindow?.postMessage({ type: 'STUDIO_CSS', css: '' }, window.location.origin);
+        cssOutput.value = '';
+        showToast('Varsayılan temaya dönüldü!');
+      });
+
+      // PNG Asset Swapper
+      document.getElementById('assetFileInput').addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const sel = document.getElementById('assetTarget').value;
+        const reader = new FileReader();
+        reader.onload = () => {
+          customImages[sel] = reader.result;
+          pushLiveCss();
+          showToast('Görsel canlı uygulandı!');
+        };
+        reader.readAsDataURL(file);
+      });
+      document.getElementById('clearAssetsBtn').addEventListener('click', () => {
+        customImages = {};
+        pushLiveCss();
+        showToast('Özel görseller temizlendi!');
+      });
+
+      // Economy & Save Controls
+      function readSave() {
+        try { return JSON.parse(localStorage.getItem(SAVE_KEY) || '{}'); } catch { return {}; }
+      }
+      function writeSave(s) {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+        frame.contentWindow?.postMessage({ type: 'STUDIO_RELOAD' }, window.location.origin);
+      }
+      function loadEconomyInputs() {
+        const s = readSave();
+        document.getElementById('inpGold').value = s.gold ?? 130;
+        document.getElementById('inpGems').value = s.gems ?? 75;
+      }
+      document.getElementById('applyEconomyBtn').addEventListener('click', () => {
+        const s = readSave();
+        s.gold = Math.max(0, Number(document.getElementById('inpGold').value) || 0);
+        s.gems = Math.max(0, Number(document.getElementById('inpGems').value) || 0);
+        writeSave(s);
+        showToast('Altın ve Elmas güncellendi!');
+      });
+      document.getElementById('zeroGemsBtn').addEventListener('click', () => {
+        const s = readSave();
+        s.gems = 0;
+        writeSave(s);
+        loadEconomyInputs();
+        showToast('Elmaslar sıfırlandı!');
+      });
+      document.getElementById('unlockChaptersBtn').addEventListener('click', () => {
+        const s = readSave();
+        s.bestChapter = 5;
+        s.bestStage = 10;
+        writeSave(s);
+        showToast('Tüm 5 harita açıldı!');
+      });
+      document.getElementById('unlockHeroesBtn').addEventListener('click', () => {
+        const s = readSave();
+        s.unlockedHeroes = ['woodie', 'barbarian', 'knight', 'rogue', 'mage'];
+        writeSave(s);
+        showToast('Tüm 5 kahraman açıldı!');
+      });
+      document.getElementById('wipeSaveBtn').addEventListener('click', () => {
+        localStorage.removeItem(SAVE_KEY);
+        frame.contentWindow?.postMessage({ type: 'STUDIO_RELOAD' }, window.location.origin);
+        showToast('Kayıt sıfırlandı!');
+      });
+
+      // Copy CSS
+      document.getElementById('copyCssBtn').addEventListener('click', () => {
+        navigator.clipboard.writeText(cssOutput.value);
+        showToast('CSS panoya kopyalandı!');
+      });
+    </script>
+  </body>
+</html>
