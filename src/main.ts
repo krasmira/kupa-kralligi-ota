@@ -4787,6 +4787,40 @@ if (FEATURE_CLANS) initGuildUi({
   isTr: () => engine.getSave().lang !== 'en',
 });
 
+// ───────────────────────── Offline play (service worker) ─────────────────────────
+// The web version downloads the whole game once; after that it opens without internet (metro!).
+(() => {
+  const isNativeApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+  if (isNativeApp || !('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.hostname !== 'localhost')) return;
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('./sw.js')
+      .then(async () => {
+        const reg = await navigator.serviceWorker.ready;
+        reg.active?.postMessage('kk-sync');
+        let polls = 0;
+        const iv = window.setInterval(() => {
+          if (++polls > 150) window.clearInterval(iv);
+          navigator.serviceWorker.controller?.postMessage('kk-status');
+        }, 4000);
+        navigator.serviceWorker.addEventListener('message', (ev) => {
+          const d = ev.data as { type?: string; have?: number; total?: number; version?: string };
+          if (d?.type !== 'kk-status' || !d.total) return;
+          if ((d.have ?? 0) < d.total) return;
+          window.clearInterval(iv);
+          try {
+            if (localStorage.getItem('kk_offline_ready') === '1') return;
+            localStorage.setItem('kk_offline_ready', '1');
+          } catch {
+            return;
+          }
+          showToast(engine.getSave().lang === 'en' ? 'The game is saved — you can now play offline!' : 'Oyun kaydedildi — artık internetsiz de oynayabilirsin!');
+        });
+      })
+      .catch(() => undefined);
+  });
+})();
+
 // ───────────────────────── iPhone home-screen app: use the whole screen ─────────────────────────
 // iOS standalone + black-translucent status bar reports 100vh/100dvh WITHOUT the status bar,
 // leaving an empty strip at the bottom. Size the game to the real screen instead.
