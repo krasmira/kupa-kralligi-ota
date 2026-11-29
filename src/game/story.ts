@@ -1,8 +1,9 @@
 import { getSeasonBiome } from './data';
 import type { Lang } from './types';
+import { chapterOutro } from './chapterTales';
 
 export interface StoryBeat {
-  speaker: 'princess' | 'hero';
+  speaker: 'princess' | 'hero' | 'boss';
   nameTr: string;
   nameEn: string;
   textTr: string;
@@ -353,18 +354,18 @@ export function getChapterStory(chapter: number): ChapterStory {
       speaker: 'princess',
       nameTr: 'Prenses Alana',
       nameEn: 'Princess Alana',
-      textTr: 'Düşmanı yendin ama son anda beni kaçırıp bir sonraki bölgeye çekildiler! Peşimi bırakma kahraman!',
-      textEn: 'You beat them, but they dragged me away to the next region at the last second! Keep chasing, hero!',
+      textTr: chapterOutro(chapter, 'tr'),
+      textEn: chapterOutro(chapter, 'en'),
     },
   };
 }
 
-export function getPortraitUrl(speaker: 'princess' | 'hero'): string {
+export function getPortraitUrl(speaker: 'princess' | 'hero' | 'boss'): string {
   return speaker === 'princess' ? './assets/portrait-princess.jpg' : './assets/portrait-hero.jpg';
 }
 
 export function formatStorySpeaker(beat: StoryBeat, heroNameTr: string, heroNameEn: string, lang: Lang): string {
-  if (beat.speaker === 'princess') {
+  if (beat.speaker === 'princess' || beat.speaker === 'boss') {
     return lang === 'tr' ? beat.nameTr : beat.nameEn;
   }
   return lang === 'tr' ? heroNameTr : heroNameEn;

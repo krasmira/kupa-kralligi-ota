@@ -1,3 +1,8 @@
+import { BALL_SKINS } from './game/renderer';
+import { ARENA_LEAGUES, ARENA_DAILY_TICKETS, ENDLESS_LEAGUES, MODE_LIST, leagueFor } from './game/modes';
+import { MASTERY_PERKS, S_STONE_COST, canSImbue, cardStars, getAscensionTiers, getSPerk } from './game/progression';
+import { getChapterModifiers } from './game/modifiers';
+import { HERO_STATUS } from './game/status';
 import { getCloudUser, isCloudConfigured, isFreshSave, pullCloudSave, pushCloudSave, restoreSession, signIn, signOutCloud } from './game/cloud';
 import { initGuildUi, refreshClanBar } from './ui/guildUi';
 import { audio as sfxAudio } from './game/audio';
@@ -5,12 +10,14 @@ import { haptics as evHaptics } from './game/haptics';
 import { playChestOpening } from './ui/chestOpen';
 import { music } from './game/music';
 import { getSeasonBiome as musicSeasonOf } from './game/data';
-import { CHEST_ART, MERCHANT_PX, TRAP_PX } from './ui/eventArt';
+import { CHEST_ART, MERCHANT_PX } from './ui/eventArt';
 import { onSaveWritten, overwriteLocalSave } from './game/storage';
 import { PETS, drawPet } from './game/pets';
 import { getLobbyWalkY } from './game/ground';
 import type { WaveEvent } from './game/engine';
-import { BOSSES, SPECIES, TRAIT_TEXT } from './game/species';
+import { BOSSES, SPECIES, TRAIT_TEXT, pickBoss } from './game/species';
+import { bossBanter, chapterOpening } from './game/chapterTales';
+import { isMonsterArt, monsterArtHeight } from './game/monsters';
 import './styles/main.css';
 import { checkForOtaUpdate, getActiveAppVersion, initOtaUpdater } from './game/ota';
 import { rewardedAds } from './game/ads';
@@ -35,7 +42,6 @@ import {
   getRuneRerollCost,
   getText,
   HERO_CARD_MAP,
-  HERO_CARD_MAX_LEVEL,
   HEROES,
   HERO_LIST,
   LOGIN_CALENDAR,
@@ -272,6 +278,11 @@ let lobbyChapter = 1;
 let toastTimer: number | null = null;
 let storyTimer: number | null = null;
 let storyQueue: StoryBeat[] = [];
+let lastOpeningKey = '';
+/** Story beats only play in the main chapter mode (not endless / rush / arena). */
+function isStoryChapterRun(): boolean {
+  return engine.getGameMode() === 'chapters';
+}
 let lastBossWarnKey = '';
 let lastIntroRenderKey = '';
 let deckDrawerOpen = false;
@@ -656,7 +667,8 @@ function syncStaticText(lang: Lang): void {
   });
 }
 
-function renderZoomedPortrait(canvasEl: HTMLCanvasElement, speaker: 'hero' | 'princess', heroId: HeroId): void {
+let storyBoss: (typeof BOSSES)[number] | null = null;
+function renderZoomedPortrait(canvasEl: HTMLCanvasElement, speaker: 'hero' | 'princess' | 'boss', heroId: HeroId): void {
   const ctx = canvasEl.getContext('2d');
   if (!ctx) return;
   const w = canvasEl.width;
@@ -665,7 +677,11 @@ function renderZoomedPortrait(canvasEl: HTMLCanvasElement, speaker: 'hero' | 'pr
 
   // Subtle dark-fantasy radial portrait backdrop
   const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, 4, w * 0.5, h * 0.5, w * 0.68);
-  if (speaker === 'princess') {
+  if (speaker === 'boss') {
+    bg.addColorStop(0, '#5b1a1a');
+    bg.addColorStop(0.65, '#2a0d10');
+    bg.addColorStop(1, '#120608');
+  } else if (speaker === 'princess') {
     bg.addColorStop(0, '#1e4e68');
     bg.addColorStop(0.65, '#11293c');
     bg.addColorStop(1, '#09141f');
@@ -680,7 +696,23 @@ function renderZoomedPortrait(canvasEl: HTMLCanvasElement, speaker: 'hero' | 'pr
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   const ratio = w / 76;
-  if (speaker === 'princess') {
+  if (speaker === 'boss') {
+    const b = storyBoss;
+    if (b) {
+      const hgt = isMonsterArt(b.look.art) ? monsterArtHeight(b.look.art) : 70;
+      drawFullBodyEnemy(ctx, b.look.kind, w * 0.46, h * 1.18, {
+        walkPhase: 0.3,
+        isWalking: false,
+        attackAnim: 0,
+        hitFlash: 0,
+        scale: (h * 1.25) / Math.max(30, hgt),
+        eliteAura: false,
+        chapter: b.look.chapter,
+        tint: b.tint,
+        art: b.look.art,
+      });
+    }
+  } else if (speaker === 'princess') {
     // Zoom right in on SHADOW Princess Alana's hooded face, crown & shoulders!
     if (!drawPrincessPortrait(ctx, w, h)) drawShadowPrincess(ctx, w * 0.54, h * 2.18, 0, 2.28 * ratio, false);
   } else if ((AUTO_BUST.has(heroId) || heroId === 'toad') && drawHeroBust(ctx, heroId, w * 0.04, h * 0.04, w * 0.92, h * 0.92)) {
@@ -710,6 +742,7 @@ function renderStoryCard(beat: StoryBeat, hintText: string): void {
     lang === 'tr' ? 'tr-TR' : 'en-US',
   );
   storyDialogue.classList.toggle('is-princess', beat.speaker === 'princess');
+  storyDialogue.classList.toggle('is-boss', beat.speaker === 'boss');
   storySkipHint.textContent = hintText;
   storyBoxText.textContent = lang === 'tr' ? beat.textTr : beat.textEn;
   storyDialogue.hidden = false;
@@ -773,6 +806,7 @@ function startBattleFromLobby(): void {
   chapterCompleteOverlay.hidden = true;
   lastBossWarnKey = '';
   lastIntroRenderKey = '';
+  lastOpeningKey = '';
   lobbyScreen.hidden = true;
   battleScreen.hidden = false;
   battlePauseActions.hidden = false;
@@ -1000,6 +1034,16 @@ function renderPlayTab(): void {
   const diffEn = ch.isSeasonFinal ? 'SEASON FINAL' : ch.seasonChapter <= 5 ? 'EASY' : ch.seasonChapter <= 10 ? 'MEDIUM' : 'HARD';
   lobbyDiffLabel.textContent = lang === 'tr' ? diffTr : diffEn;
   lobbyDiffLabel.style.color = ch.isSeasonFinal ? '#FACC15' : ch.season === 1 ? '#4ADE80' : ch.season === 2 ? '#7DD3FC' : ch.season === 3 ? '#FB923C' : ch.season === 4 ? '#C084FC' : ch.season === 6 ? '#CBD5E1' : ch.season === 7 ? '#22D3EE' : '#FACC15';
+  {
+    const rulesEl = document.getElementById('lobbyChapRules');
+    if (rulesEl) {
+      const mods = getChapterModifiers(ch.id);
+      rulesEl.hidden = mods.length === 0;
+      rulesEl.innerHTML = mods
+        .map((m) => `<span class="chap-rule${m.positive ? ' is-good' : ''}"><b>${lang === 'tr' ? m.nameTr : m.nameEn}</b> ${lang === 'tr' ? m.descTr : m.descEn}</span>`)
+        .join('');
+    }
+  }
   lobbyArenaTint.style.background = 'transparent';
   const crestCard = lobbyChapName.closest<HTMLElement>('.chapter-crest-card');
   if (crestCard) crestCard.dataset.biome = String(ch.season);
@@ -1242,7 +1286,11 @@ function renderHeroesScreen(): void {
   $('showcaseName').textContent = lang === 'tr' ? def.nameTr : def.nameEn;
   $('showcaseRole').textContent = lang === 'tr' ? def.roleTr : def.roleEn;
   $('showcaseLv').textContent = `Lv.${lv}`;
-  $('showcasePassive').textContent = lang === 'tr' ? def.passiveTr : def.passiveEn;
+  {
+    const kit = HERO_STATUS[def.id as HeroId];
+    const base = lang === 'tr' ? def.passiveTr : def.passiveEn;
+    $('showcasePassive').textContent = kit ? `${base} • ${lang === 'tr' ? kit.titleTr : kit.titleEn}: ${lang === 'tr' ? kit.descTr : kit.descEn}` : base;
+  }
   $('showcaseStats').innerHTML = `
     <span class="mini-stat">${iconSvg('heart', 'g-ico g-ico--sm')} <em>${lang === 'tr' ? 'CAN' : 'HP'}</em> <strong>${stats.maxHp}</strong></span>
     <span class="mini-stat">${iconSvg('sword', 'g-ico g-ico--sm')} <em>${lang === 'tr' ? 'HASAR' : 'ATK'}</em> <strong>${stats.atk}</strong></span>
@@ -1270,7 +1318,43 @@ function renderHeroesScreen(): void {
   panelCards.hidden = heroSubtab !== 'cards';
   $('showcasePassiveLabel').textContent = lang === 'tr' ? 'PASİF YETENEK' : 'PASSIVE SKILL';
 
+  const ascTier = save.ascension?.[previewHeroId] ?? 0;
+  const ascTiers = getAscensionTiers(previewHeroId);
+  const heroLv = save.heroLevels[previewHeroId] ?? 1;
+  const mastery = engine.getHeroMasteryStars(previewHeroId);
+  const ascRows = ascTiers
+    .map((t, i) => {
+      const done = ascTier > i;
+      const isNext = ascTier === i;
+      const ready = isNext && unlocked && heroLv >= t.reqLevel && save.gems >= t.gems;
+      const status = done
+        ? `<span class="asc-done">${lang === 'tr' ? 'UYANDI' : 'AWAKENED'}</span>`
+        : isNext
+          ? `<button type="button" class="asc-btn" data-asc="${i}" ${ready ? '' : 'disabled'}>${iconSvg('gem', 'g-ico g-ico--sm')} ${t.gems}</button>`
+          : `<span class="asc-lock">🔒</span>`;
+      return `<div class="asc-row${done ? ' is-done' : ''}">
+        <div class="asc-badge">${i === 0 ? 'I' : 'II'}</div>
+        <div class="asc-text"><strong>${lang === 'tr' ? t.nameTr : t.nameEn}</strong>
+          <span>${lang === 'tr' ? t.descTr : t.descEn}</span>
+          <em>${lang === 'tr' ? `Gerekli: Kahraman Sv.${t.reqLevel}` : `Requires hero Lv.${t.reqLevel}`}</em></div>
+        ${status}
+      </div>`;
+    })
+    .join('');
+  const masteryRows = MASTERY_PERKS.map(
+    (m) => `<li class="${mastery >= m.stars ? 'is-on' : ''}"><b>★${m.stars}</b> ${lang === 'tr' ? m.tr : m.en}</li>`,
+  ).join('');
   cardsHost.innerHTML = `
+    <div class="asc-panel">
+      <div class="hero-cards-head"><span class="hero-cards-title">${lang === 'tr' ? 'UYANIŞ' : 'ASCENSION'}</span>
+      <span class="hero-cards-hint">${lang === 'tr' ? 'Kahramanını yeni bir forma taşı' : 'Take your hero to a new form'}</span></div>
+      ${ascRows}
+    </div>
+    <div class="mastery-panel">
+      <div class="hero-cards-head"><span class="hero-cards-title">${lang === 'tr' ? 'USTALIK' : 'MASTERY'} ★${mastery}</span>
+      <span class="hero-cards-hint">${lang === 'tr' ? 'Kart yıldızlarını topla' : 'Collect card stars'}</span></div>
+      <ul class="mastery-list">${masteryRows}</ul>
+    </div>
     <div class="hero-cards-head">
       <span class="hero-cards-title">${lang === 'tr' ? 'KAHRAMAN KARTLARI' : 'HERO CARDS'} (${ownedCount}/${heroCards.length})</span>
       <span class="hero-cards-hint">${lang === 'tr' ? 'Bölüm kazanarak açılır' : 'Earned on victory'}</span>
@@ -1290,7 +1374,10 @@ function renderHeroesScreen(): void {
           ? 'YETENEK'
           : 'SKILL'
         : 'STAT';
-    const lvLabel = isOwned ? `Lv.${cLv}/${HERO_CARD_MAX_LEVEL}` : lang === 'tr' ? 'Kilitli' : 'Locked';
+    const stars = cardStars(cLv);
+    const lvLabel = isOwned
+      ? `<span class="hc-stars">${'★'.repeat(stars)}${'☆'.repeat(4 - stars)}</span> Lv.${cLv}`
+      : lang === 'tr' ? 'Kilitli' : 'Locked';
     btn.innerHTML = `
       <div class="hc-top">
         <span class="hc-kind hc-kind--${card.kind}">${kindLabel}</span>
@@ -1314,6 +1401,16 @@ function renderHeroesScreen(): void {
     });
     cardsGrid.appendChild(btn);
   }
+
+  cardsHost.querySelectorAll<HTMLButtonElement>('.asc-btn').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (engine.ascendHero(previewHeroId)) {
+        const t2 = ascTiers[(engine.getSave().ascension?.[previewHeroId] ?? 1) - 1];
+        showToast(lang === 'tr' ? `UYANIŞ! ${t2.nameTr} açıldı.` : `ASCENDED! ${t2.nameEn} unlocked.`);
+        renderHeroesScreen();
+      }
+    }),
+  );
 
   const cta = $('showcaseCtaRow');
   cta.innerHTML = '';
@@ -1812,6 +1909,37 @@ function renderGearScreen(): void {
   }
   actions.appendChild(enchBtn);
 
+  // S-Gear imbue (legendary / mythic only)
+  {
+    const selGear = save.gear[selectedGearSlot];
+    if (canSImbue(selGear)) {
+      const perk = getSPerk(selGear?.sPerk);
+      const sBtn = document.createElement('button');
+      sBtn.type = 'button';
+      sBtn.className = 'eq-action-btn eq-action-btn--s';
+      sBtn.disabled = (save.sStones ?? 0) < S_STONE_COST;
+      sBtn.innerHTML = `
+        <span class="eq-btn-ico s-ico">S</span>
+        <span class="eq-btn-lbl">${perk ? (lang === 'tr' ? 'S-EFSUN YENİLE' : 'RE-IMBUE S') : lang === 'tr' ? 'S-EFSUN' : 'S-IMBUE'}</span>
+        <span class="eq-btn-sub">(${S_STONE_COST} ${lang === 'tr' ? 'S-Taşı' : 'S-Stone'} · ${save.sStones ?? 0})</span>
+      `;
+      sBtn.addEventListener('click', () => {
+        if (engine.sImbueGear(selectedGearSlot)) {
+          const np = getSPerk(engine.getSave().gear[selectedGearSlot]?.sPerk);
+          showToast(np ? (lang === 'tr' ? `S-Efsun: ${np.tr}` : `S-Imbue: ${np.en}`) : 'S!');
+          renderGearScreen();
+        }
+      });
+      actions.appendChild(sBtn);
+      if (perk) {
+        const tag = document.createElement('div');
+        tag.className = 'eq-sperk';
+        tag.innerHTML = `<b>S</b> ${lang === 'tr' ? perk.tr : perk.en}`;
+        insp.appendChild(tag);
+      }
+    }
+  }
+
   // 3. Bottom-Left Orange Button: BİRLEŞTİR (Anvil — merges with duplicates in Bag!)
   const evoBtn = document.createElement('button');
   evoBtn.type = 'button';
@@ -1918,19 +2046,29 @@ function syncHud(hud: HudSnapshot): void {
   }
 
   const displayWave = hud.phase === 'shop' ? Math.min(hud.maxStages, hud.stage + 1) : hud.stage;
-  setTextIfChanged(stagePill, hud.lang === 'tr' ? `DALGA ${displayWave}/${hud.maxStages}` : `WAVE ${displayWave}/${hud.maxStages}`);
+  {
+    const tr = hud.lang === 'tr';
+    let label = tr ? `DALGA ${displayWave}/${hud.maxStages}` : `WAVE ${displayWave}/${hud.maxStages}`;
+    if (hud.gameMode === 'endless') label = tr ? `DALGA ${displayWave}` : `WAVE ${displayWave}`;
+    else if (hud.gameMode === 'rush') label = tr ? `AŞAMA ${Math.ceil(displayWave / 5)} · ${((displayWave - 1) % 5) + 1}/5` : `STAGE ${Math.ceil(displayWave / 5)} · ${((displayWave - 1) % 5) + 1}/5`;
+    else if (hud.gameMode === 'arena') label = tr ? `TUR ${displayWave}/3` : `ROUND ${displayWave}/3`;
+    setTextIfChanged(stagePill, label);
+  }
   const pct = Math.max(8, Math.min(100, Math.round((displayWave / hud.maxStages) * 100)));
   waveProgressFill.style.width = `${pct}%`;
   wavePointer.style.left = `${pct}%`;
 
   setTextIfChanged(battleGoldValue, formatCompactNum(hud.gold));
   setTextIfChanged(battleGoldHud, formatCompactNum(hud.gold));
-  setTextIfChanged(battleChapterLabel, hud.lang === 'tr'
+  if (hud.gameMode && hud.gameMode !== 'chapters') {
+    const mi = MODE_LIST.find((m) => m.id === hud.gameMode);
+    setTextIfChanged(battleChapterLabel, mi ? (hud.lang === 'tr' ? mi.tr : mi.en) : '');
+  } else setTextIfChanged(battleChapterLabel, hud.lang === 'tr'
       ? `${chapterInfo.nameTr} • ${chapterInfo.season}-${chapterInfo.seasonChapter}`
       : `${chapterInfo.nameEn} • ${chapterInfo.season}-${chapterInfo.seasonChapter}`);
   waveHeaderBox.classList.toggle('is-boss', hud.stage === hud.maxStages || hud.stage === Math.ceil(hud.maxStages / 2));
   setTextIfChanged(speedBtn, `x${hud.speedMultiplier} ▶▶`);
-  speedBtn.classList.toggle('is-on', hud.speedMultiplier === 2);
+  speedBtn.classList.toggle('is-on', hud.speedMultiplier >= 2);
 
   if (hud.boss && (hud.phase === 'combat' || hud.phase === 'walk')) {
     bossBanner.hidden = false;
@@ -1940,12 +2078,24 @@ function syncHud(hud: HudSnapshot): void {
     const bossWarnKey = `${hud.chapter}-${hud.stage}`;
     // Princess warning names the chapter's guardian, so only play it for the final-wave boss
     // (wave 5 is the Troll King mini-boss).
-    if (bossWarnKey !== lastBossWarnKey && hud.stage === hud.maxStages) {
+    if (bossWarnKey !== lastBossWarnKey && (hud.stage === hud.maxStages || hud.stage === Math.ceil(hud.maxStages / 2)) && isStoryChapterRun()) {
       lastBossWarnKey = bossWarnKey;
-      playStorySequence([getChapterStory(hud.chapter).bossWarn]);
+      const isFinal = hud.stage === hud.maxStages;
+      storyBoss = pickBoss(hud.chapter, isFinal);
+      const banter = bossBanter(hud.chapter, hud.stage, engine.getSave().selectedHero, hud.boss.nameTr, hud.boss.nameEn);
+      playStorySequence(isFinal ? [getChapterStory(hud.chapter).bossWarn, ...banter] : banter);
     }
   } else {
     bossBanner.hidden = true;
+  }
+
+  // Per-chapter opening exchange (season openers already have the full cutscene)
+  if (hud.phase === 'walk' && hud.stage === 1 && (hud.chapter - 1) % 15 !== 0 && isStoryChapterRun()) {
+    const openKey = `${hud.chapter}`;
+    if (openKey !== lastOpeningKey) {
+      lastOpeningKey = openKey;
+      playStorySequence(chapterOpening(hud.chapter));
+    }
   }
 
   const showDeckToggle = hud.phase === 'walk' || hud.phase === 'combat';
@@ -2059,7 +2209,12 @@ function syncHud(hud: HudSnapshot): void {
     lastShopKey = '';
   }
 
-  if ((hud.phase === 'chapter_clear' || hud.phase === 'defeat') && hud.runSummary) {
+  if ((hud.phase === 'chapter_clear' || hud.phase === 'defeat') && hud.gameMode && hud.gameMode !== 'chapters') {
+    if (lastResultPhase !== hud.phase) {
+      lastResultPhase = hud.phase;
+      showModeResult();
+    }
+  } else if ((hud.phase === 'chapter_clear' || hud.phase === 'defeat') && hud.runSummary) {
     if (lastResultPhase !== hud.phase) {
       lastResultPhase = hud.phase;
       if (hud.phase === 'chapter_clear') {
@@ -2139,6 +2294,29 @@ function syncHud(hud: HudSnapshot): void {
         setTextIfChanged($('resultReviveHint'), hud.lang === 'tr' ? 'Tam can + 15 Top ile kaldığın dalgadan devam et' : 'Full HP + 15 Balls from this wave');
         resultReviveBtn.hidden = !hud.runSummary.canRevive;
         resultReviveBtn.disabled = !hud.runSummary.canRevive;
+        {
+          let gb = document.getElementById('resultGemReviveBtn') as HTMLButtonElement | null;
+          if (!gb) {
+            gb = document.createElement('button');
+            gb.type = 'button';
+            gb.id = 'resultGemReviveBtn';
+            gb.className = 'btn-3d gem-revive-btn';
+            resultReviveBtn.insertAdjacentElement('afterend', gb);
+            gb.addEventListener('click', () => {
+              const lang2 = engine.getSave().lang;
+              if (engine.getSave().gems < GEM_REVIVE_COST) {
+                showToast(lang2 === 'tr' ? 'Yeterli elmas yok!' : 'Not enough gems!');
+                return;
+              }
+              void closeTopLayer(resultDialog).then(() => {
+                lastResultPhase = null;
+                if (engine.reviveWithGems(GEM_REVIVE_COST)) showToast(lang2 === 'tr' ? 'Elmasla dirildin!' : 'Revived with gems!');
+              });
+            });
+          }
+          gb.hidden = hud.phase !== 'defeat' || !hud.runSummary.canRevive;
+          gb.innerHTML = `${iconSvg('gem', 'g-ico g-ico--sm')} <span>${hud.lang === 'tr' ? `${GEM_REVIVE_COST} ELMASLA DİRİL` : `REVIVE FOR ${GEM_REVIVE_COST}`}</span>`;
+        }
         openTopLayer(resultDialog);
       }
     }
@@ -4211,7 +4389,11 @@ function showWaveEvent(ev: WaveEvent): void {
   $('eventDesc').textContent = tr ? ev.descTr : ev.descEn;
   $('evHero').className = `pf-hero ev-hero ev-hero--${ev.kind}`;
   $('eventIco').classList.remove('is-opening', 'is-burst');
-  $('eventIco').innerHTML = ev.kind === 'chest' ? CHEST_ART : ev.kind === 'trap' ? TRAP_PX : MERCHANT_PX;
+  if (ev.kind === 'trap') {
+    $('eventIco').innerHTML = `<canvas class="ev-trap-cv" width="186" height="138"></canvas>`;
+    const cv = $('eventIco').querySelector('canvas') as HTMLCanvasElement;
+    whenTrapReady(() => drawTrapScene(cv, 'closed', engine.getSave().selectedHero, 0));
+  } else $('eventIco').innerHTML = ev.kind === 'chest' ? CHEST_ART : MERCHANT_PX;
   const res = $('eventResult');
   res.hidden = true;
   const box = $('eventChoices');
@@ -4230,9 +4412,18 @@ function showWaveEvent(ev: WaveEvent): void {
     b.className = 'ev-choice' + (i === 0 ? ' is-primary' : last && ev.kind === 'merchant' ? ' is-skip' : '');
     b.innerHTML = fmt(tr ? c.labelTr : c.labelEn);
     b.addEventListener('click', () => {
+      const hpBefore = engine.getHudSnapshot().heroHp;
       const msg = engine.resolveWaveEvent(i);
       box.innerHTML = '';
       const art = $('eventIco');
+      // Trap: hero-specific jump / fall animation, the outcome text waits for it
+      const trapCv = ev.kind === 'trap' ? (art.querySelector('canvas') as HTMLCanvasElement | null) : null;
+      const trapAnim = !!trapCv && i === 0;
+      if (trapCv && trapAnim) {
+        const fell = engine.getHudSnapshot().heroHp < hpBefore;
+        animateTrap(trapCv, fell ? 'fail' : 'success', engine.getSave().selectedHero);
+        if (fell) void evHaptics.heavy();
+      }
       // Chest: shake -> burst of coins & light -> then the reward text
       const opening = ev.kind === 'chest' && i === 0;
       if (opening) {
@@ -4272,11 +4463,117 @@ function showWaveEvent(ev: WaveEvent): void {
         void closeTopLayer(dlg);
       });
       box.appendChild(ok);
-      }, opening ? 1250 : 0);
+      }, opening ? 1250 : trapAnim ? 900 : 0);
     });
     box.appendChild(b);
   });
   openTopLayer(dlg);
+}
+
+// ───────────────────────── Trap event scene (pixel trap + the player's own hero) ─────────────────────────
+const trapImg = new Image();
+trapImg.src = './assets/ui/event-trap.png';
+function whenTrapReady(fn: () => void): void {
+  if (trapImg.complete && trapImg.naturalWidth > 0) fn();
+  else trapImg.addEventListener('load', fn, { once: true });
+}
+
+/** closed = covered rickety bridge (spikes hidden) · success = hero landed across · fail = hero fell into the pit. p = 0..1 animation progress */
+function drawTrapScene(cv: HTMLCanvasElement, state: 'closed' | 'success' | 'fail', heroId: HeroId, p: number): void {
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+  const U = 3; // one art pixel
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (cv.width !== 186 * dpr) {
+    cv.width = 186 * dpr;
+    cv.height = 138 * dpr;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, 186, 138);
+  ctx.imageSmoothingEnabled = false;
+  const P = (x: number, y: number, w: number, h: number, c: string) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x * U, y * U, w * U, h * U);
+  };
+  const bridgeIntact = state === 'closed' || (state === 'fail' && p < 0.42);
+  ctx.drawImage(trapImg, 0, 0, 186, 138);
+  if (bridgeIntact) {
+    // Cover the open pit: darkness hides the spikes, an old plank bridge spans the gap
+    P(16, 22, 30, 23, '#1b1311');
+    for (let x = 17; x < 45; x++) if ((x * 7) % 5 === 0) P(x, 30 + ((x * 3) % 4), 1, 1, '#2a1d18');
+    P(15, 21, 32, 4, '#1a0f0a');
+    for (let k = 0; k < 7; k++) {
+      const x = 16 + k * 4.4;
+      const sag = Math.round(Math.sin((k / 6) * Math.PI) * 1.5);
+      P(x, 21.5 + sag, 3.6, 2.5, k % 2 ? '#a16207' : '#b45309');
+      P(x, 21.5 + sag, 3.6, 0.7, '#d97706');
+      if (k === 3) P(x + 1.4, 22 + sag, 0.8, 2, '#3b1d0a'); // the crack that gives it away
+    }
+    P(15, 20.5, 32, 0.6, '#57340f'); // rope
+    P(20, 20, 2, 1, '#4d7c0f');
+    P(37, 20, 3, 1, '#65a30d');
+  }
+  const heroAt = (x: number, footY: number, rot: number, sc: number, flash = 0) => {
+    ctx.save();
+    ctx.translate(x, footY);
+    ctx.rotate(rot);
+    drawFullBodyHero(ctx, heroId, 0, 0, { walkPhase: 0.3, isWalking: false, attackAnim: 0, hitFlash: flash, scale: sc });
+    ctx.restore();
+  };
+  if (state === 'closed') return;
+  if (state === 'success') {
+    // Jump arc from the left ledge to the right ledge
+    const x = 8 * U + (53 - 8) * U * p;
+    const y = 21 * U - Math.sin(p * Math.PI) * 30;
+    if (p > 0.05 && p < 0.95) {
+      ctx.globalAlpha = 0.5;
+      for (let k = 1; k <= 3; k++) {
+        const q = Math.max(0, p - k * 0.07);
+        P((8 + 45 * q) - 0.5, (21 * U - Math.sin(q * Math.PI) * 30) / U - 6, 1, 1, '#fff');
+      }
+      ctx.globalAlpha = 1;
+    }
+    heroAt(x, y, p < 1 ? -0.25 * Math.sin(p * Math.PI) : 0, 0.7);
+    if (p >= 1) {
+      for (let k = 0; k < 4; k++) P(48 + k * 3, 6 + (k % 2) * 3, 1, 1, '#fde047');
+    }
+    return;
+  }
+  // fail: walk onto the bridge, it snaps, the hero drops into the pit
+  if (p < 0.42) {
+    const q = p / 0.42;
+    heroAt(8 * U + (31 - 8) * U * q, 21.5 * U, 0, 0.7);
+    return;
+  }
+  const q = Math.min(1, (p - 0.42) / 0.58);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(16 * U, 0, 30 * U, 45 * U);
+  ctx.clip();
+  heroAt(31 * U, 21.5 * U + q * q * 14 * U, -0.45 * q, 0.7, q > 0.9 ? 0.6 : 0);
+  ctx.restore();
+  // spikes back in front of the hero
+  ctx.drawImage(trapImg, 17, 33, 28, 12, 17 * U, 33 * U, 28 * U, 12 * U);
+  if (q >= 1) {
+    // dizzy stars
+    const t = performance.now() / 300;
+    for (let k = 0; k < 3; k++) {
+      const a = t + (k * Math.PI * 2) / 3;
+      P(30 + Math.cos(a) * 4 - 0.5, 20 + Math.sin(a) * 1.4, 1, 1, '#fde047');
+    }
+  }
+}
+
+function animateTrap(cv: HTMLCanvasElement, state: 'success' | 'fail', heroId: HeroId): void {
+  const t0 = performance.now();
+  const dur = 850;
+  const tick = (now: number) => {
+    if (!cv.isConnected) return;
+    const p = Math.min(1, (now - t0) / dur);
+    drawTrapScene(cv, state, heroId, p);
+    if (p < 1 || (state === 'fail' && now - t0 < 6000)) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 // ───────────────────────── Clan (Klan) + clan duels ─────────────────────────
@@ -4385,6 +4682,322 @@ window.setInterval(() => {
     sfxAudio.playBuyCard();
   });
   mus.addEventListener('change', () => engine.commitSave());
+  apply();
+})();
+// ───────────────────────── Gem revive, profile, ball skins, mailbox, patch notes ─────────────────────────
+const GEM_REVIVE_COST = 60;
+const PATCH_ID = '2026-11-modes';
+
+interface MailDef {
+  id: string;
+  tr: [string, string];
+  en: [string, string];
+  gold: number;
+  gems: number;
+  stones: number;
+}
+const MAILS: MailDef[] = [
+  { id: 'welcome', tr: ['Kupa Krallığı’na hoş geldin!', 'Prenses Alana’yı kurtarma yolunda bol şans kahraman. Küçük bir hediye bıraktık.'], en: ['Welcome to Cup Kingdom!', 'Good luck rescuing Princess Alana, hero. Here is a small gift.'], gold: 500, gems: 50, stones: 0 },
+  { id: 'modes-launch', tr: ['Yeni modlar geldi!', 'Sonsuz Dalga, Savaş Koşusu ve Meclis Arenası açıldı. Uyanış ve S-Ekipman için ilk S-Taşların bizden.'], en: ['New modes are here!', 'Endless Waves, Battle Rush and the Council Arena are live. Your first S-Stones for Ascension and S-Gear are on us.'], gold: 0, gems: 100, stones: 3 },
+];
+
+function unclaimedMailCount(): number {
+  const c = engine.getSave().mailClaimed ?? [];
+  return MAILS.filter((m) => !c.includes(m.id)).length;
+}
+
+function refreshMailDot(): void {
+  const dot = document.getElementById('mailDot');
+  if (!dot) return;
+  const n = unclaimedMailCount();
+  dot.hidden = n === 0;
+  dot.textContent = String(n);
+}
+
+function openMailbox(): void {
+  closeModeLayer('mailLayer');
+  const save = engine.getSave();
+  const tr = save.lang !== 'en';
+  const claimed = save.mailClaimed ?? [];
+  const layer = document.createElement('div');
+  layer.id = 'mailLayer';
+  layer.className = 'mode-layer';
+  const items = MAILS.map((m) => {
+    const done = claimed.includes(m.id);
+    const t = tr ? m.tr : m.en;
+    const rw = [m.gold ? `🪙 ${m.gold}` : '', m.gems ? `💎 ${m.gems}` : '', m.stones ? `S ${m.stones}` : ''].filter(Boolean).join(' · ');
+    return `<div class="mail-item${done ? ' is-done' : ''}"><strong>${t[0]}</strong><p>${t[1]}</p>
+      <div class="mail-foot"><span>${rw}</span><button type="button" class="mail-claim" data-id="${m.id}" ${done ? 'disabled' : ''}>${done ? (tr ? 'Alındı' : 'Claimed') : tr ? 'AL' : 'CLAIM'}</button></div></div>`;
+  }).join('');
+  layer.innerHTML = `<div class="mode-sheet"><div class="mode-title">${tr ? 'POSTA KUTUSU' : 'MAILBOX'}</div>${items}<button type="button" class="mode-close">${tr ? 'Kapat' : 'Close'}</button></div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('.mode-close')?.addEventListener('click', () => closeModeLayer('mailLayer'));
+  layer.addEventListener('click', (e) => {
+    if (e.target === layer) closeModeLayer('mailLayer');
+  });
+  layer.querySelectorAll<HTMLButtonElement>('.mail-claim').forEach((b) =>
+    b.addEventListener('click', () => {
+      const m = MAILS.find((x) => x.id === b.dataset.id);
+      if (m && engine.claimMail(m.id, m.gold, m.gems, m.stones)) {
+        refreshMailDot();
+        refreshLobbyUI();
+        openMailbox();
+      }
+    }),
+  );
+}
+
+function openProfile(): void {
+  closeModeLayer('profileLayer');
+  const save = engine.getSave();
+  const tr = save.lang !== 'en';
+  const el = leagueFor(ENDLESS_LEAGUES, save.endlessBest ?? 0);
+  const al = leagueFor(ARENA_LEAGUES, save.arenaTrophies ?? 0);
+  const ascended = Object.values(save.ascension ?? {}).filter((v) => (v ?? 0) > 0).length;
+  const owned = save.ownedBallSkins ?? ['classic'];
+  const cur = save.ballSkin ?? 'classic';
+  const row = (k: string, v: string) => `<div class="prof-row"><span>${k}</span><b>${v}</b></div>`;
+  const skins = BALL_SKINS.map((b) => {
+    const has = owned.includes(b.id);
+    return `<button type="button" class="skin-btn${cur === b.id ? ' is-on' : ''}" data-id="${b.id}" data-gems="${b.gems}">
+      <i style="background:radial-gradient(circle at 35% 35%, #fff 0 18%, ${b.base} 20% 60%, ${b.rim} 62%)"></i>
+      <span>${tr ? b.tr : b.en}</span><em>${cur === b.id ? (tr ? 'Kullanılıyor' : 'Equipped') : has ? (tr ? 'Kullan' : 'Use') : `💎 ${b.gems}`}</em></button>`;
+  }).join('');
+  const layer = document.createElement('div');
+  layer.id = 'profileLayer';
+  layer.className = 'mode-layer';
+  layer.innerHTML = `<div class="mode-sheet">
+    <div class="mode-title">${(save.playerName || (tr ? 'Kahraman' : 'Hero')).toLocaleUpperCase(tr ? 'tr-TR' : 'en-US')}</div>
+    <div class="prof-grid">
+      ${row(tr ? 'Güç' : 'Power', formatCompactNum(engine.getPlayerPower()))}
+      ${row(tr ? 'En iyi bölüm' : 'Best chapter', String(save.bestChapter))}
+      ${row(tr ? 'Sonsuz Dalga rekoru' : 'Endless best', `${save.endlessBest ?? 0} · ${tr ? el.tr : el.en}`)}
+      ${row(tr ? 'Arena kupası' : 'Arena trophies', `${save.arenaTrophies ?? 0} · ${tr ? al.tr : al.en}`)}
+      ${row(tr ? 'Kahramanlar' : 'Heroes', `${save.unlockedHeroes.length}/${HERO_LIST.length}`)}
+      ${row(tr ? 'Uyanmış kahraman' : 'Ascended heroes', String(ascended))}
+      ${row(tr ? 'S-Taşı' : 'S-Stones', String(save.sStones ?? 0))}
+      ${row(tr ? 'Toplam koşu' : 'Runs played', String(save.runsPlayed ?? 0))}
+    </div>
+    <div class="mode-title mode-title--sm">${tr ? 'TOP GÖRÜNÜMÜ' : 'BALL SKIN'}</div>
+    <div class="skin-grid">${skins}</div>
+    <button type="button" class="mode-close">${tr ? 'Kapat' : 'Close'}</button>
+  </div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('.mode-close')?.addEventListener('click', () => closeModeLayer('profileLayer'));
+  layer.addEventListener('click', (e) => {
+    if (e.target === layer) closeModeLayer('profileLayer');
+  });
+  layer.querySelectorAll<HTMLButtonElement>('.skin-btn').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (engine.buyOrEquipBallSkin(b.dataset.id!, Number(b.dataset.gems))) {
+        refreshLobbyUI();
+        openProfile();
+      } else showToast(tr ? 'Yeterli elmas yok!' : 'Not enough gems!');
+    }),
+  );
+}
+
+function maybeShowPatchNotes(): void {
+  const save = engine.getSave();
+  if (save.seenPatch === PATCH_ID) return;
+  const tr = save.lang !== 'en';
+  const notes = tr
+    ? ['Kahramanlara özel durum etkileri: kanama, zehir, donma, sersemletme, körlük, kök', 'Bölüm kuralları ve yeni düşman davranışları', 'Her bölüme özel hikâye ve boss konuşmaları', 'Uyanış, kart yıldızları ve S-Ekipman', 'Yeni modlar: Sonsuz Dalga, Savaş Koşusu, Meclis Arenası', 'Posta kutusu, profil, top görünümleri, elmasla diriliş']
+    : ['Hero status effects: bleed, poison, freeze, stun, blind, root', 'Chapter rules and new enemy behaviours', 'Unique story and boss banter for every chapter', 'Ascension, card stars and S-Gear', 'New modes: Endless Waves, Battle Rush, Council Arena', 'Mailbox, profile, ball skins, gem revive'];
+  const layer = document.createElement('div');
+  layer.id = 'patchLayer';
+  layer.className = 'mode-layer';
+  layer.innerHTML = `<div class="mode-sheet"><div class="mode-title">${tr ? 'YENİLİKLER' : 'WHAT’S NEW'}</div>
+    <ul class="patch-list">${notes.map((n) => `<li>${n}</li>`).join('')}</ul>
+    <button type="button" class="mode-go">${tr ? 'Harika!' : 'Great!'}</button></div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('.mode-go')?.addEventListener('click', () => {
+    engine.getSave().seenPatch = PATCH_ID;
+    engine.commitSave();
+    closeModeLayer('patchLayer');
+  });
+}
+
+document.getElementById('mailBtn')?.addEventListener('click', () => openMailbox());
+{
+  const host = document.querySelector('#leaderboardDialog .pf-power');
+  if (host) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pf-records-btn';
+    b.id = 'pfRecordsBtn';
+    b.textContent = engine.getSave().lang === 'en' ? 'Records & Ball Skins' : 'Rekorlar & Top Görünümü';
+    host.appendChild(b);
+    b.addEventListener('click', () => {
+      (document.getElementById('leaderboardDialog') as HTMLDialogElement | null)?.close();
+      openProfile();
+    });
+  }
+}
+{
+  // Show "What's new" once, only when the player is idle in the lobby (never over loading or a battle).
+  const isVeteran = engine.getSave().bestChapter > 1 || (engine.getSave().runsPlayed ?? 0) > 0;
+  if (!isVeteran) engine.getSave().seenPatch = PATCH_ID;
+  const iv = window.setInterval(() => {
+    refreshMailDot();
+    const loading = document.getElementById('bootSplash');
+    const lobbyUp = appMode === 'lobby' && !lobbyScreen.hidden && (!loading || loading.hidden || getComputedStyle(loading).display === 'none');
+    if (!lobbyUp) return;
+    window.clearInterval(iv);
+    if (isVeteran) maybeShowPatchNotes();
+  }, 1200);
+}
+
+// ───────────────────────── Extra modes: picker + results ─────────────────────────
+function closeModeLayer(id: string): void {
+  document.getElementById(id)?.remove();
+}
+
+function openModesPicker(): void {
+  closeModeLayer('modesLayer');
+  const save = engine.getSave();
+  const tr = save.lang !== 'en';
+  const layer = document.createElement('div');
+  layer.id = 'modesLayer';
+  layer.className = 'mode-layer';
+  const cards = MODE_LIST.map((m) => {
+    const locked = save.bestChapter < m.unlockChapter;
+    let stat = '';
+    if (m.id === 'endless') {
+      const best = save.endlessBest ?? 0;
+      const lg = leagueFor(ENDLESS_LEAGUES, best);
+      stat = `<span class="mode-stat">${tr ? 'Rekor' : 'Best'}: <b>${best}</b> · <b style="color:${lg.color}">${tr ? lg.tr : lg.en}</b></span>`;
+    } else if (m.id === 'rush') {
+      const today = save.rushDay === new Date().getFullYear() + '-' + (new Date().getMonth() + 1) + '-' + new Date().getDate() ? (save.rushRunsToday ?? 0) : 0;
+      stat = `<span class="mode-stat">${tr ? 'Rekor' : 'Best'}: <b>${save.rushBest ?? 0}/25</b> · ${today === 0 ? (tr ? 'Günlük tam ödül hazır!' : 'Full daily reward ready!') : tr ? 'Bugün oynandı (ödül %25)' : 'Played today (25% reward)'}</span>`;
+    } else {
+      const tro = save.arenaTrophies ?? 0;
+      const lg = leagueFor(ARENA_LEAGUES, tro);
+      stat = `<span class="mode-stat">🏆 <b>${tro}</b> · <b style="color:${lg.color}">${tr ? lg.tr : lg.en}</b> · ${tr ? 'Bilet' : 'Tickets'} ${engine.getArenaTicketsLeft()}/${ARENA_DAILY_TICKETS}</span>`;
+    }
+    const can = !locked && (m.id !== 'arena' || engine.getArenaTicketsLeft() > 0);
+    return `<div class="mode-card mode-card--${m.id}${locked ? ' is-locked' : ''}">
+      <div class="mode-card-head"><strong>${tr ? m.tr : m.en}</strong>${stat}</div>
+      <p>${tr ? m.descTr : m.descEn}</p>
+      <button type="button" class="mode-go" data-mode="${m.id}" ${can ? '' : 'disabled'}>${locked ? (tr ? `Bölüm ${m.unlockChapter}’te açılır` : `Unlocks at chapter ${m.unlockChapter}`) : tr ? 'BAŞLA' : 'START'}</button>
+    </div>`;
+  }).join('');
+  layer.innerHTML = `<div class="mode-sheet">
+    <div class="mode-title">${tr ? 'OYUN MODLARI' : 'GAME MODES'}</div>
+    ${cards}
+    <button type="button" class="mode-close">${tr ? 'Kapat' : 'Close'}</button>
+  </div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('.mode-close')?.addEventListener('click', () => closeModeLayer('modesLayer'));
+  layer.addEventListener('click', (e) => {
+    if (e.target === layer) closeModeLayer('modesLayer');
+  });
+  layer.querySelectorAll<HTMLButtonElement>('.mode-go').forEach((b) =>
+    b.addEventListener('click', () => {
+      const mode = b.dataset.mode as 'endless' | 'rush' | 'arena';
+      closeModeLayer('modesLayer');
+      startModeFromLobby(mode);
+    }),
+  );
+}
+
+function startModeFromLobby(mode: 'endless' | 'rush' | 'arena'): void {
+  appMode = 'battle';
+  setDeckDrawerOpen(false);
+  chapterCompleteOverlay.hidden = true;
+  lastBossWarnKey = '';
+  lastIntroRenderKey = '';
+  lastOpeningKey = '';
+  lastResultPhase = '';
+  lobbyScreen.hidden = true;
+  battleScreen.hidden = false;
+  battlePauseActions.hidden = false;
+  engine.resizeCanvas();
+  if (!engine.startMode(mode)) {
+    enterLobby('play');
+    showToast(engine.getSave().lang === 'tr' ? 'Bugünkü arena biletlerin bitti!' : 'No arena tickets left today!');
+    return;
+  }
+  engine.renderNow();
+}
+
+function showModeResult(): void {
+  const r = engine.getModeResult();
+  if (!r) return;
+  closeModeLayer('modeResult');
+  const save = engine.getSave();
+  const tr = save.lang !== 'en';
+  const mi = MODE_LIST.find((m) => m.id === r.mode);
+  let headline = '';
+  if (r.mode === 'endless') headline = tr ? `${r.score}. dalgaya kadar dayandın!` : `You lasted ${r.score} waves!`;
+  else if (r.mode === 'rush') headline = r.win ? (tr ? 'Koşuyu tamamladın!' : 'Rush complete!') : tr ? `${r.score}/25 dalga` : `${r.score}/25 waves`;
+  else headline = r.win ? (tr ? 'Arenayı kazandın!' : 'Arena victory!') : tr ? `${r.score}/3 tur kazandın` : `Won ${r.score}/3 rounds`;
+  const chips = [
+    r.gold ? `<span class="co-chip co-chip--gold"><i></i>+${formatCompactNum(r.gold)}</span>` : '',
+    r.gems ? `<span class="co-chip co-chip--gem">💎 +${r.gems}</span>` : '',
+    r.stones ? `<span class="co-chip co-chip--s">S +${r.stones}</span>` : '',
+    r.trophies ? `<span class="co-chip co-chip--tro">🏆 ${r.trophies > 0 ? '+' : ''}${r.trophies}</span>` : '',
+  ].join('');
+  const layer = document.createElement('div');
+  layer.id = 'modeResult';
+  layer.className = 'mode-layer';
+  layer.innerHTML = `<div class="mode-sheet mode-sheet--result ${r.win ? 'is-win' : ''}">
+    <div class="mode-title">${mi ? (tr ? mi.tr : mi.en) : ''}</div>
+    <div class="mode-headline">${headline}</div>
+    ${r.record ? `<div class="mode-record">${tr ? 'YENİ REKOR!' : 'NEW RECORD!'}</div>` : ''}
+    <div class="co-card-rewards">${chips}</div>
+    <button type="button" class="mode-go mode-go--home">${tr ? 'Lobiye Dön' : 'Back to Lobby'}</button>
+  </div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('.mode-go--home')?.addEventListener('click', () => {
+    closeModeLayer('modeResult');
+    enterLobby('play');
+  });
+}
+
+document.getElementById('modesBtn')?.addEventListener('click', () => openModesPicker());
+
+// Turkish glyphs (ğ ş İ …) live in the *-latin-ext font files, which the browser only fetches the
+// first time such a letter is drawn. Load them up front so popups never flash a fallback glyph.
+try {
+  void document.fonts.load('400 24px "Titan One"', 'ğĞşŞİçÇöÖüÜ');
+  void document.fonts.load('800 16px "Baloo 2"', 'ğĞşŞİçÇöÖüÜ');
+} catch {
+  /* older WebViews */
+}
+
+// ───────────────────────── Settings: accessibility (game-feel) — shake strength & reduce flashing ─────────────────────────
+(() => {
+  const rng = document.getElementById('shakeRange') as HTMLInputElement | null;
+  const val = document.getElementById('shakeVal');
+  const btn = document.getElementById('reduceFlashBtn') as HTMLButtonElement | null;
+  if (!rng || !btn) return;
+  const apply = () => {
+    const save = engine.getSave();
+    const tr = save.lang !== 'en';
+    const sv = save.shakeStrength ?? 0.8;
+    rng.value = String(Math.round(sv * 100));
+    rng.style.setProperty('--p', `${rng.value}%`);
+    if (val) val.textContent = `%${rng.value}`;
+    const on = !!save.reduceFlash;
+    btn.setAttribute('aria-pressed', String(on));
+    btn.textContent = on ? (tr ? 'Açık' : 'On') : tr ? 'Kapalı' : 'Off';
+    const l1 = document.getElementById('shakeLabel');
+    const l2 = document.getElementById('flashLabel');
+    if (l1) l1.textContent = tr ? 'Ekran Sarsıntısı' : 'Screen Shake';
+    if (l2) l2.textContent = tr ? 'Parlamaları Azalt' : 'Reduce Flashing';
+  };
+  rng.addEventListener('input', () => {
+    engine.getSave().shakeStrength = Number(rng.value) / 100;
+    apply();
+  });
+  rng.addEventListener('change', () => engine.commitSave());
+  btn.addEventListener('click', () => {
+    const save = engine.getSave();
+    save.reduceFlash = !save.reduceFlash;
+    engine.commitSave();
+    apply();
+  });
   apply();
 })();
 if (FEATURE_CLANS) window.setInterval(refreshClanBar, 2000);

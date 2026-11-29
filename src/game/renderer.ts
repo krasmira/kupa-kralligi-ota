@@ -1,5 +1,6 @@
 /** Playtest: characters looked too big on the battle road — scale everyone down. */
 const CHAR_SCALE = 0.68;
+import { BEHAVIOUR_INFO } from './modifiers';
 import { getSpecies } from './species';
 import { drawBiomeGround, preloadGroundArt } from './ground';
 preloadGroundArt();
@@ -57,6 +58,8 @@ export interface OriginalCupRenderState {
   signpostLabel: string;
   walkElapsed: number;
   heroId: HeroId;
+  /** Ascension tier of the active hero (0..2) — draws an aura */
+  heroAscension?: number;
   heroX: number;
   heroHp: number;
   heroMaxHp: number;
@@ -112,6 +115,16 @@ export interface OriginalCupRenderState {
   shakeX: number;
   shakeY: number;
   time: number;
+  /** 0..1 full-screen impact flash (already rate-limited / reduced by the engine) */
+  screenFlash?: number;
+  waveKind?: 'normal' | 'mini' | 'boss';
+  gameMode?: import('./types').GameMode;
+  screenFlashColor?: string;
+}
+
+function easeOutBack(k: number): number {
+  const c1 = 1.70158, c3 = c1 + 1, m = k - 1;
+  return 1 + c3 * m * m * m + c1 * m * m;
 }
 
 const FONT = '"Titan One", "Baloo 2", "Fredoka", system-ui, sans-serif';
@@ -133,6 +146,22 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 /** Crisp Cup Heroes White Ball with solid black outline (exact match to screenshots 4 & 9!) */
+export const BALL_SKINS: Array<{ id: string; tr: string; en: string; base: string; rim: string; gems: number }> = [
+  { id: 'classic', tr: 'Klasik', en: 'Classic', base: '#FFFFFF', rim: '#DCE2EA', gems: 0 },
+  { id: 'ember', tr: 'Kor', en: 'Ember', base: '#FDBA74', rim: '#EA580C', gems: 150 },
+  { id: 'frost', tr: 'Ayaz', en: 'Frost', base: '#BAE6FD', rim: '#0284C7', gems: 150 },
+  { id: 'toxic', tr: 'Zehir', en: 'Toxic', base: '#D9F99D', rim: '#4D7C0F', gems: 200 },
+  { id: 'rose', tr: 'Gül', en: 'Rose', base: '#FBCFE8', rim: '#BE185D', gems: 250 },
+  { id: 'void', tr: 'Boşluk', en: 'Void', base: '#C4B5FD', rim: '#5B21B6', gems: 300 },
+];
+let skinBase = '#FFFFFF';
+let skinRim = '#DCE2EA';
+export function setBallSkin(id: string | undefined): void {
+  const sk = BALL_SKINS.find((b) => b.id === id) ?? BALL_SKINS[0];
+  skinBase = sk.base;
+  skinRim = sk.rim;
+}
+
 function drawCupBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, type: 'white' | 'gold' | 'gem'): void {
   ctx.save();
   ctx.translate(x, y);
@@ -143,12 +172,12 @@ function drawCupBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: num
   } else if (type === 'gem') {
     ctx.fillStyle = '#C084FC';
   } else {
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = skinBase;
   }
   ctx.fill();
 
   // Subtle shaded lower rim crescent
-  ctx.fillStyle = type === 'gold' ? '#EAB308' : type === 'gem' ? '#7E22CE' : '#DCE2EA';
+  ctx.fillStyle = type === 'gold' ? '#EAB308' : type === 'gem' ? '#7E22CE' : skinRim;
   ctx.beginPath();
   ctx.arc(0.8, 1.2, r * 0.78, 0.25, Math.PI - 0.1);
   ctx.fill();
@@ -717,28 +746,27 @@ export class OriginalCupRenderer {
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.focusX, -GROUND_Y);
     }
-    for (const p of state.particles) {
-      const a = Math.max(0, p.life / p.maxLife);
-      ctx.save();
-      ctx.globalAlpha = a;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    this.drawParticles(ctx, state.particles);
 
-    // Crisp Floating Combat Numbers
+    // Floating combat numbers: overshoot pop-in (easeOutBack), drift, then fade
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.font = `800 22px ${FONT}`;
     for (const ft of state.floatingTexts) {
+      const age = 1 - ft.life / ft.maxLife;
       const a = Math.min(1, (ft.life / ft.maxLife) * 1.8);
+      if (a <= 0) continue;
+      const k = Math.min(1, age / 0.16);
+      const pop = k < 1 ? 0.45 + 0.55 * easeOutBack(k) : 1;
+      const sc = ft.scale * pop;
       ctx.save();
       ctx.translate(ft.x, ft.y);
-      ctx.scale(ft.scale, ft.scale);
-      ctx.globalAlpha = Math.max(0, a);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.font = `800 22px ${FONT}`;
-      ctx.lineJoin = 'round';
+      ctx.scale(sc, sc);
+      ctx.globalAlpha = a;
+      // cheap drop shadow (no shadowBlur): dark copy offset down
+      ctx.fillStyle = 'rgba(10, 8, 14, 0.55)';
+      ctx.fillText(ft.text, 0, 3);
       ctx.lineWidth = 5;
       ctx.strokeStyle = INK;
       ctx.strokeText(ft.text, 0, 0);
@@ -748,6 +776,145 @@ export class OriginalCupRenderer {
     }
     ctx.restore();
 
+    // Post: biome colour grade + vignette (one cached bitmap), then impact flash
+    if (cam && state.phase !== 'shop') this.drawGradeAndVignette(ctx, state.chapter);
+    if (state.screenFlash && state.screenFlash > 0.01) this.drawScreenFlash(ctx, state.screenFlash, state.screenFlashColor || '#FFFFFF');
+
+    ctx.restore();
+  }
+
+  /** Batched particle pass: dots grouped by colour, sparks additive, rings stroked, dust soft. No per-particle save/restore. */
+  private drawParticles(ctx: CanvasRenderingContext2D, parts: Particle[]): void {
+    if (parts.length === 0) return;
+    const TAU = Math.PI * 2;
+    // 1) plain dots + dust
+    let lastColor = '';
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const kind = p.kind;
+      if (kind === 'spark' || kind === 'ring') continue;
+      const a = p.life / p.maxLife;
+      if (kind === 'dust') {
+        ctx.globalAlpha = a * 0.55;
+        if (lastColor !== p.color) { ctx.fillStyle = p.color; lastColor = p.color; }
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r * (1.6 - a * 0.6), 0, TAU);
+        ctx.fill();
+        continue;
+      }
+      ctx.globalAlpha = a;
+      if (lastColor !== p.color) { ctx.fillStyle = p.color; lastColor = p.color; }
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * a, 0, TAU);
+      ctx.fill();
+    }
+    // 2) sparks + rings, additive glow
+    const prevOp = ctx.globalCompositeOperation;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    lastColor = '';
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (p.kind === 'spark') {
+        const a = p.life / p.maxLife;
+        ctx.globalAlpha = Math.min(1, a * 1.4);
+        if (lastColor !== p.color) { ctx.strokeStyle = p.color; lastColor = p.color; }
+        ctx.lineWidth = p.r * (0.6 + a * 0.6);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04);
+        ctx.stroke();
+      } else if (p.kind === 'ring') {
+        const a = p.life / p.maxLife;
+        const t = 1 - a;
+        const rad = p.r * (0.25 + 0.75 * (1 - (1 - t) * (1 - t)));
+        ctx.globalAlpha = a * 0.85;
+        if (lastColor !== p.color) { ctx.strokeStyle = p.color; lastColor = p.color; }
+        ctx.lineWidth = 2 + 6 * a;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, TAU);
+        ctx.stroke();
+      }
+    }
+    ctx.globalCompositeOperation = prevOp;
+    ctx.globalAlpha = 1;
+  }
+
+  private gradeCache: { key: string; c: HTMLCanvasElement } | null = null;
+  /** Per-season light grade (warm top light / cool shade) + soft vignette baked ONCE into a canvas; one drawImage per frame. */
+  private drawGradeAndVignette(ctx: CanvasRenderingContext2D, chapter: number): void {
+    const season = getSeasonBiome(chapter).season;
+    const key = `g${season}`;
+    if (!this.gradeCache || this.gradeCache.key !== key) {
+      const c = document.createElement('canvas');
+      c.width = STAGE_W / 2;
+      c.height = STAGE_H / 2;
+      const g = c.getContext('2d');
+      if (!g) return;
+      const W = c.width, H = c.height;
+      // [top light, bottom shade, vignette strength]
+      const looks: Record<number, [string, string, number]> = {
+        1: ['rgba(255, 236, 170, 0.16)', 'rgba(10, 40, 30, 0.18)', 0.42],
+        2: ['rgba(255, 170, 90, 0.16)', 'rgba(60, 20, 10, 0.2)', 0.44],
+        3: ['rgba(170, 150, 255, 0.12)', 'rgba(10, 8, 40, 0.26)', 0.52],
+        4: ['rgba(200, 235, 255, 0.18)', 'rgba(20, 40, 70, 0.2)', 0.4],
+        5: ['rgba(255, 140, 70, 0.14)', 'rgba(40, 6, 6, 0.26)', 0.5],
+        6: ['rgba(200, 255, 220, 0.12)', 'rgba(8, 30, 30, 0.22)', 0.46],
+        7: ['rgba(255, 210, 160, 0.14)', 'rgba(30, 10, 40, 0.24)', 0.48],
+      };
+      const [top, bot, vig] = looks[season] || looks[1];
+      const lg = g.createLinearGradient(0, 0, 0, H * 0.75);
+      lg.addColorStop(0, top);
+      lg.addColorStop(0.45, 'rgba(0,0,0,0)');
+      lg.addColorStop(1, bot);
+      g.fillStyle = lg;
+      g.fillRect(0, 0, W, H);
+      const rg = g.createRadialGradient(W / 2, H * 0.36, W * 0.28, W / 2, H * 0.4, Math.hypot(W, H) * 0.62);
+      rg.addColorStop(0, 'rgba(0,0,0,0)');
+      rg.addColorStop(0.7, `rgba(6, 4, 12, ${vig * 0.35})`);
+      rg.addColorStop(1, `rgba(6, 4, 12, ${vig})`);
+      g.fillStyle = rg;
+      g.fillRect(0, 0, W, H);
+      this.gradeCache = { key, c };
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.gradeCache.c, 0, 0, cw, ch);
+    ctx.restore();
+  }
+
+  private hurtVignette: HTMLCanvasElement | null = null;
+  private drawScreenFlash(ctx: CanvasRenderingContext2D, amount: number, color: string): void {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    if (color === '#EF4444') {
+      if (!this.hurtVignette) {
+        const c = document.createElement('canvas');
+        // Square gradient stretched to the screen → elliptical edge glow that reaches the long sides too
+        c.width = 128;
+        c.height = 128;
+        const g = c.getContext('2d');
+        if (g) {
+          const rg = g.createRadialGradient(64, 64, 26, 64, 64, 70);
+          rg.addColorStop(0, 'rgba(220, 38, 38, 0)');
+          rg.addColorStop(0.55, 'rgba(220, 38, 38, 0.35)');
+          rg.addColorStop(1, 'rgba(200, 20, 20, 0.95)');
+          g.fillStyle = rg;
+          g.fillRect(0, 0, c.width, c.height);
+        }
+        this.hurtVignette = c;
+      }
+      ctx.globalAlpha = Math.min(1, amount);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(this.hurtVignette, 0, 0, cw, ch);
+    } else {
+      ctx.globalAlpha = Math.min(0.6, amount * 0.55);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, cw, ch);
+    }
     ctx.restore();
   }
 
@@ -976,6 +1143,56 @@ export class OriginalCupRenderer {
   }
 
   /** Small behaviour badges so players can read shield / healer / bomber enemies at a glance. */
+  /** Small status chips under the enemy HP bar + chill meter. */
+  private drawStatusPips(ctx: CanvasRenderingContext2D, e: CombatEnemy, barLift: number, time: number): void {
+    const s = e.st;
+    const chips: Array<[string, string]> = [];
+    if (s) {
+      if (s.bleedTurns > 0) chips.push(['#DC2626', '!']);
+      else if (s.bleed > 0) chips.push(['#B91C1C', String(s.bleed)]);
+      if (s.poison > 0) chips.push(['#65A30D', String(s.poison)]);
+    }
+    if (e.burning > 0) chips.push(['#EA580C', String(e.burning)]);
+    if (s) {
+      if (s.stun > 0) chips.push(['#CA8A04', '★']);
+      if (s.blind > 0) chips.push(['#475569', '◉']);
+      if (s.root > 0) chips.push(['#15803D', '✣']);
+    }
+    if (e.frozen) chips.push(['#0284C7', '❄']);
+    if (e.bh) for (const b of e.bh) chips.push([BEHAVIOUR_INFO[b].color, BEHAVIOUR_INFO[b].glyph]);
+    if (e.enraged) chips.push(['#991B1B', `${e.enraged}▲`]);
+    const y = e.y - barLift + 11;
+    if (s && s.chill > 0 && !e.frozen) {
+      ctx.fillStyle = 'rgba(10,14,22,0.7)';
+      ctx.fillRect(e.x - 27, y - 5, 54, 3);
+      ctx.fillStyle = '#7DD3FC';
+      ctx.fillRect(e.x - 27, y - 5, 54 * Math.min(1, s.chill / 100), 3);
+    }
+    if (chips.length === 0) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 9px ${FONT}`;
+    const r = 7;
+    const total = chips.length * (r * 2 + 2) - 2;
+    let x = e.x - total / 2 + r;
+    const cy = y + 5;
+    for (const [col, label] of chips) {
+      const pulse = label === '!' ? 1 + Math.sin(time * 10) * 0.12 : 1;
+      ctx.beginPath();
+      ctx.arc(x, cy, r * pulse, 0, Math.PI * 2);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(label, x, cy + 0.5);
+      x += r * 2 + 2;
+    }
+    ctx.restore();
+  }
+
   private drawTraitBadge(ctx: CanvasRenderingContext2D, e: CombatEnemy, trait: string | undefined, barLift: number, time: number): void {
     if (trait !== 'shield' && trait !== 'healer' && trait !== 'bomber') return;
     ctx.save();
@@ -1086,8 +1303,8 @@ export class OriginalCupRenderer {
       const ease = (k: number) => 1 - Math.pow(1 - k, 3);
       const cx = STAGE_W / 2 + (1 - ease(inT)) * (STAGE_W * 0.9) - ease(outT) * (STAGE_W * 0.9);
       const cy = 205;
-      const isBoss = state.stage >= STAGES_PER_CHAPTER;
-      const isMini = state.stage === 5;
+      const isBoss = state.waveKind ? state.waveKind === 'boss' : state.stage >= STAGES_PER_CHAPTER;
+      const isMini = state.waveKind ? state.waveKind === 'mini' : state.stage === 5;
       const w = 250;
       const h = 54;
       ctx.translate(cx, cy);
@@ -1124,7 +1341,7 @@ export class OriginalCupRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      const title = state.stage >= STAGES_PER_CHAPTER ? 'BOSS DALGASI' : `DALGA ${state.stage}`;
+      const title = isBoss ? (state.gameMode === 'arena' ? `TUR ${state.stage}` : 'BOSS DALGASI') : `DALGA ${state.stage}`;
       ctx.font = `900 26px ${FONT}`;
       ctx.lineWidth = 6;
       ctx.strokeStyle = INK;
@@ -1140,7 +1357,7 @@ export class OriginalCupRenderer {
       }
       // Wave pips
       const pipY = h / 2 + 14;
-      for (let i = 1; i <= STAGES_PER_CHAPTER; i++) {
+      for (let i = 1; i <= (state.gameMode && state.gameMode !== 'chapters' ? 0 : STAGES_PER_CHAPTER); i++) {
         const px = (i - (STAGES_PER_CHAPTER + 1) / 2) * 16;
         ctx.beginPath();
         ctx.arc(px, pipY, i === STAGES_PER_CHAPTER ? 6 : 4.5, 0, Math.PI * 2);
@@ -1154,7 +1371,35 @@ export class OriginalCupRenderer {
     ctx.restore();
   }
 
+  private ascAura: Record<number, HTMLCanvasElement> = {};
+  private getAscAura(tier: number): HTMLCanvasElement {
+    if (this.ascAura[tier]) return this.ascAura[tier];
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const rg = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+    const col = tier >= 2 ? '255, 196, 60' : '120, 200, 255';
+    rg.addColorStop(0, `rgba(${col}, 0.9)`);
+    rg.addColorStop(0.45, `rgba(${col}, 0.35)`);
+    rg.addColorStop(1, `rgba(${col}, 0)`);
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
+    this.ascAura[tier] = c;
+    return c;
+  }
+
   private drawWorldActors(ctx: CanvasRenderingContext2D, state: OriginalCupRenderState): void {
+    // Ascension aura (cached radial sprite, additive)
+    if (state.heroAscension && state.heroAscension > 0) {
+      const g = this.getAscAura(state.heroAscension);
+      const pulse = 1 + Math.sin(state.time * 3) * 0.06;
+      const sz = 128 * pulse;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(g, state.heroX - sz / 2, GROUND_Y - 44 - sz / 2, sz, sz);
+      ctx.restore();
+    }
     // Draw Real Animated Legacy-Fantasy Hero
     drawFullBodyHero(ctx, state.heroId, state.heroX, GROUND_Y, {
       walkPhase: state.heroWalkPhase,
@@ -1220,7 +1465,30 @@ export class OriginalCupRenderer {
       ctx.save();
       ctx.globalAlpha = e.deathAlpha;
       const sp = getSpecies(e.speciesId);
-      drawFullBodyEnemy(ctx, sp ? sp.look.kind : e.kind, e.x, e.y, {
+      // Game-feel squash & stretch: hit = wide+short spring, death = flatten into the ground
+      const hf = Math.max(0, Math.min(1, e.hitFlash));
+      const dying = e.dead ? 1 - Math.max(0, Math.min(1, e.deathAlpha)) : 0;
+      const sqX = 1 + 0.16 * hf * hf + 0.22 * dying;
+      const sqY = 1 - 0.13 * hf * hf - 0.35 * dying;
+      if (sqX !== 1 || sqY !== 1) {
+        ctx.translate(e.x, e.y);
+        ctx.scale(sqX, sqY);
+        ctx.translate(-e.x, -e.y);
+      }
+      if (e.rivalHero) {
+        // Arena rival: a hero facing left
+        ctx.translate(e.x, 0);
+        ctx.scale(-1, 1);
+        ctx.translate(-e.x, 0);
+        drawFullBodyHero(ctx, e.rivalHero, e.x, GROUND_Y, {
+          walkPhase: e.walkPhase,
+          isWalking: state.phase === 'combat' && e.x > e.homeX + 3,
+          attackAnim: e.attackAnim,
+          hitFlash: e.hitFlash,
+          scale: CHAR_SCALE * 1.05,
+        });
+        ctx.setTransform(ctx.getTransform().multiply(new DOMMatrix([-1, 0, 0, 1, 2 * e.x, 0])));
+      } else drawFullBodyEnemy(ctx, sp ? sp.look.kind : e.kind, e.x, e.y, {
         walkPhase: e.walkPhase,
         isWalking: state.phase === 'combat' && e.x > e.homeX + 3,
         attackAnim: e.attackAnim,
@@ -1240,6 +1508,7 @@ export class OriginalCupRenderer {
           : ((sp ? sp.look.kind : e.kind) === 'imp' ? 78 : 64) * e.scale * CHAR_SCALE;
         this.drawSimpleHpBar(ctx, e.x, e.y - barLift, Math.max(0, Math.ceil(e.hp)), e.maxHp, '#E63935');
         this.drawTraitBadge(ctx, e, sp?.trait, barLift, state.time);
+        this.drawStatusPips(ctx, e, barLift, state.time);
       }
       ctx.restore();
     }

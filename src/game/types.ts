@@ -20,6 +20,8 @@ export type HeroId =
   | 'sorcerer'
   | 'witch';
 
+export type GameMode = 'chapters' | 'endless' | 'rush' | 'arena';
+
 export type EnemyKind = 'goblin' | 'skeleton' | 'orc' | 'imp' | 'boss_troll' | 'boss_golem';
 
 export type GearSlot = 'weapon' | 'armor' | 'helm' | 'boots' | 'ring' | 'amulet';
@@ -39,6 +41,8 @@ export interface OwnedGearItem {
   rarity: Rarity;
   level: number;
   rune: GearRune;
+  /** S-Gear perk id (see progression.ts) */
+  sPerk?: string;
 }
 
 export type TalentId = 'atk' | 'hp' | 'armor' | 'startBalls' | 'goldGain' | 'crit';
@@ -95,6 +99,8 @@ export interface GearItem {
   cards: number; // Duplicates collected toward rarity evolution (0..2)
   equipped?: boolean; // false when unequipped into gearBag
   rune?: GearRune; // Rolled slot-appropriate rune substat
+  /** S-Gear perk id (see progression.ts) */
+  sPerk?: string;
 }
 
 export interface SaveData {
@@ -153,6 +159,28 @@ export interface SaveData {
   /** 0..1 sliders in settings */
   sfxVolume?: number;
   musicVolume?: number;
+  /** Cosmetic ball skin id */
+  ballSkin?: string;
+  ownedBallSkins?: string[];
+  /** Mailbox: claimed mail ids */
+  mailClaimed?: string[];
+  /** Patch notes: last version the player saw */
+  seenPatch?: string;
+  /** Extra modes */
+  endlessBest?: number;
+  rushDay?: string;
+  rushBest?: number;
+  rushRunsToday?: number;
+  arenaTrophies?: number;
+  arenaDay?: string;
+  arenaPlays?: number;
+  /** Ascension tier per hero (0..2) */
+  ascension?: Partial<Record<HeroId, number>>;
+  /** S-Stones for S-Gear imbuing */
+  sStones?: number;
+  /** Accessibility: screen-shake strength 0..1 (default 0.8) and photosensitivity-safe flashes */
+  shakeStrength?: number;
+  reduceFlash?: boolean;
   hapticsEnabled: boolean;
 }
 
@@ -262,6 +290,14 @@ export interface CombatEnemy {
   deathAlpha: number;
   /** Shield-trait enemies block the first hit (false once broken) */
   shieldUp?: boolean;
+  /** Status effects (bleed/poison/chill/stun/blind/root) — see status.ts */
+  st?: import('./status').EnemyStatus;
+  /** Enemy behaviour tags rolled per chapter (see modifiers.ts) */
+  bh?: import('./modifiers').Behaviour[];
+  /** Arena: this foe is a rival champion drawn as a hero */
+  rivalHero?: HeroId;
+  /** Avenge stacks (+20% atk each) */
+  enraged?: number;
 }
 
 export interface Projectile {
@@ -373,6 +409,8 @@ export interface Particle {
   life: number;
   maxLife: number;
   gravity: number;
+  /** dot (default) · spark = additive streak along velocity · ring = expanding shockwave · dust = soft puff */
+  kind?: 'dot' | 'spark' | 'ring' | 'dust';
 }
 
 export interface FloatingText {
@@ -384,6 +422,8 @@ export interface FloatingText {
   scale: number;
   life: number;
   maxLife: number;
+  /** sideways drift so stacked hits fan out */
+  vx?: number;
 }
 
 export interface PourTreasure {
@@ -468,6 +508,8 @@ export interface CannonShot {
 }
 
 export interface HudSnapshot {
+  gameMode?: GameMode;
+  waveKind?: 'normal' | 'mini' | 'boss';
   phase: GamePhase;
   introBeat: number;
   chapter: number;
@@ -495,7 +537,7 @@ export interface HudSnapshot {
   rerollCost: number;
   /** Show the rewarded "get all 3" button this shop */
   getAllOffered?: boolean;
-  speedMultiplier: 1 | 2;
+  speedMultiplier: 1 | 2 | 3;
   combatTurn: 'hero' | 'enemy';
   waitingForStrike: boolean;
   /** Super ability charge 0..100 */
@@ -523,3 +565,14 @@ export const HERO_HOME_X = 96;
 export const CUP_ICON_X = 48;
 export const CUP_ICON_Y = 44;
 export const STAGES_PER_CHAPTER = 10;
+
+export interface ModeResult {
+  mode: GameMode;
+  win: boolean;
+  score: number;
+  gold: number;
+  gems: number;
+  stones: number;
+  trophies: number;
+  record: boolean;
+}

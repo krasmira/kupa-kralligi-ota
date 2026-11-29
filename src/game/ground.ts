@@ -373,10 +373,10 @@ function drawProceduralGround(
 }
 
 let cabinCanvas: HTMLCanvasElement | null = null;
-/** Cosy log cabin, pixel-drawn on a 36×32 grid (replaces the old cropped mine entrance). */
+/** Cosy log cabin, pixel-drawn on a 72×64 grid (double detail so it matches the scene's pixel density). */
 function buildCabin(): HTMLCanvasElement {
-  const W = 36;
-  const H = 32;
+  const W = 72;
+  const H = 64;
   const c = document.createElement('canvas');
   c.width = W;
   c.height = H;
@@ -386,59 +386,104 @@ function buildCabin(): HTMLCanvasElement {
     g.fillRect(x, y, w, h);
   };
   const K = '#1a120c';
-  // Chimney (behind roof)
-  P(25, 1, 5, 10, K);
-  P(26, 2, 3, 9, '#7d756e');
-  P(26, 2, 3, 1, '#a39b93');
-  P(26, 5, 3, 1, '#5e5853');
-  P(24, 1, 7, 2, K);
-  P(25, 1, 5, 1, '#8f8780');
-  // Walls (log stack)
-  P(4, 13, 28, 15, K);
-  for (let y = 14; y < 27; y++) {
-    const band = (y - 14) % 3;
-    P(5, y, 26, 1, band === 0 ? '#b07a45' : band === 1 ? '#8a5a33' : '#5c3a1f');
-  }
-  // Log ends
-  for (let y = 14; y < 27; y += 3) {
-    P(3, y, 3, 2, K);
-    P(30, y, 3, 2, K);
-    P(4, y, 1, 1, '#d9a066');
-    P(31, y, 1, 1, '#d9a066');
-  }
-  // Door
-  P(8, 17, 7, 10, K);
-  P(9, 18, 5, 9, '#4a2c16');
-  P(11, 18, 1, 9, '#2f1c0d');
-  P(9, 18, 5, 1, '#6e4422');
-  P(13, 22, 1, 1, '#fbbf24');
-  // Window with warm glow
-  P(19, 16, 8, 7, K);
-  P(20, 17, 6, 5, '#ffd76a');
-  P(20, 17, 3, 2, '#fff2b0');
-  P(22, 17, 1, 5, K);
-  P(20, 19, 6, 1, K);
-  P(18, 23, 10, 1, '#5c3a1f');
-  // Roof (stepped gable)
-  for (let i = 0; i < 11; i++) {
-    const y = 3 + i;
-    const half = 3 + i * 1.6;
-    const x0 = Math.round(18 - half);
-    const w = Math.round(half * 2);
-    P(x0 - 1, y, w + 2, 1, K);
-    const shade = i % 2 === 0 ? '#a8432f' : '#8c3526';
-    P(x0, y, w, 1, i === 10 ? K : shade);
-    if (i > 0 && i < 10) {
-      P(x0, y, 2, 1, '#d4624a');
+  const hash = (x: number, y: number) => {
+    let n = (x * 374761393 + y * 668265263) >>> 0;
+    n = ((n ^ (n >>> 13)) * 1274126177) >>> 0;
+    return (n >>> 0) / 4294967295;
+  };
+
+  // ── Chimney (stone, behind roof)
+  P(49, 2, 11, 22, K);
+  for (let y = 3; y < 23; y++) {
+    for (let x = 50; x < 59; x++) {
+      const row = Math.floor((y - 3) / 3);
+      const brickEdge = (y - 3) % 3 === 2 || (x + (row % 2) * 2) % 4 === 0;
+      P(x, y, 1, 1, brickEdge ? '#4b4540' : x < 52 ? '#9c948c' : x > 56 ? '#6e6761' : '#857d76');
     }
   }
-  P(16, 2, 4, 1, K);
-  P(17, 3, 2, 1, '#d4624a');
-  // Stone foundation
-  P(3, 27, 30, 4, K);
-  for (let x = 4; x < 32; x += 4) {
-    P(x, 28, 3, 2, (x / 4) % 2 === 0 ? '#9a948e' : '#6f6a66');
-    P(x, 28, 3, 1, '#b8b2ab');
+  P(47, 1, 15, 3, K);
+  P(48, 2, 13, 1, '#a8a098');
+
+  // ── Walls: stacked logs
+  P(7, 27, 58, 29, K);
+  for (let y = 28; y < 55; y++) {
+    const band = (y - 28) % 6;
+    for (let x = 8; x < 64; x++) {
+      let col = band === 0 ? '#c38a52' : band === 1 ? '#a8723f' : band === 2 || band === 3 ? '#8f5e33' : band === 4 ? '#6f4626' : '#3b2414';
+      if ((band === 2 || band === 3) && hash(x, y) > 0.86) col = '#7a4f2a'; // grain
+      if (band === 1 && hash(x, y) > 0.9) col = '#b98149';
+      P(x, y, 1, 1, col);
+    }
+  }
+  // log ends (round cuts)
+  for (let y = 28; y < 54; y += 6) {
+    for (const lx of [4, 61]) {
+      P(lx, y, 7, 5, K);
+      P(lx + 1, y + 1, 5, 3, '#d9a066');
+      P(lx + 2, y + 2, 3, 1, '#b27a45');
+      P(lx + 1, y + 1, 1, 1, '#f0c38a');
+    }
+  }
+
+  // ── Door (planks + hinges)
+  P(15, 33, 15, 22, K);
+  for (let x = 16; x < 29; x++) {
+    const plank = Math.floor((x - 16) / 4);
+    for (let y = 34; y < 55; y++) P(x, y, 1, 1, (x - 16) % 4 === 3 ? '#2a170b' : plank % 2 ? '#5a361b' : '#4c2d16');
+  }
+  P(16, 34, 13, 1, '#7a4a25');
+  P(16, 38, 13, 2, '#2a170b');
+  P(16, 49, 13, 2, '#2a170b');
+  P(25, 44, 2, 2, '#fbbf24');
+  P(25, 44, 1, 1, '#fff2b0');
+
+  // ── Window: frame, cross, warm glow + flower box
+  P(38, 32, 17, 15, K);
+  P(39, 33, 15, 13, '#ffd76a');
+  for (let y = 33; y < 46; y++) for (let x = 39; x < 54; x++) if (x + y < 79) P(x, y, 1, 1, '#ffe9a3');
+  P(40, 34, 4, 2, '#fff8dc');
+  P(46, 33, 2, 13, K);
+  P(39, 39, 15, 2, K);
+  P(36, 46, 21, 4, K);
+  P(37, 47, 19, 2, '#7a4a25');
+  for (let i = 0; i < 6; i++) {
+    const fx = 38 + i * 3;
+    P(fx, 44, 2, 2, i % 2 ? '#f472b6' : '#facc15');
+    P(fx + 1, 45, 1, 2, '#3f6212');
+  }
+
+  // ── Roof: shingled gable with ridge
+  for (let i = 0; i < 22; i++) {
+    const y = 5 + i;
+    const half = 5 + i * 1.62;
+    const x0 = Math.round(36 - half);
+    const w = Math.round(half * 2);
+    P(x0 - 2, y, w + 4, 1, K);
+    for (let x = x0; x < x0 + w; x++) {
+      const row = Math.floor(i / 3);
+      const edge = i % 3 === 2 || (x + row * 3) % 6 === 0;
+      let col = edge ? '#6e2a1d' : row % 2 ? '#a8432f' : '#9a3c2a';
+      if (!edge && i % 3 === 0) col = '#c4553d';
+      P(x, y, 1, 1, col);
+    }
+    if (i > 0 && i < 21) {
+      P(x0, y, 2, 1, '#e07a5f');
+      P(x0 + w - 2, y, 2, 1, '#7a2e20');
+    }
+  }
+  P(1, 26, 70, 2, K);
+  P(3, 26, 66, 1, '#5c2418');
+  P(32, 3, 8, 3, K);
+  P(34, 4, 4, 1, '#e07a5f');
+
+  // ── Stone foundation
+  P(5, 55, 62, 8, K);
+  for (let x = 6; x < 66; x += 7) {
+    const top = (x / 7) % 2 === 0;
+    P(x, 56, 6, 3, top ? '#a39d96' : '#8a847e');
+    P(x, 56, 6, 1, '#c4beb7');
+    P(x + 3, 59, 6, 3, top ? '#7a746f' : '#938d87');
+    P(x + 3, 59, 6, 1, '#aaa49d');
   }
   return c;
 }
@@ -446,26 +491,30 @@ function buildCabin(): HTMLCanvasElement {
 export function drawPixelCabin(ctx: CanvasRenderingContext2D, x: number, groundY: number, px: number, time: number): void {
   if (typeof document === 'undefined') return;
   if (!cabinCanvas) cabinCanvas = buildCabin();
-  const w = 36 * px;
-  const h = 32 * px;
+  const p = px / 2; // grid is double resolution
+  const w = 72 * p;
+  const h = 64 * p;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   // Ground shadow
   ctx.fillStyle = 'rgba(10, 14, 22, 0.35)';
   ctx.beginPath();
-  ctx.ellipse(x + w / 2, groundY, w * 0.5, 4 * px, 0, 0, Math.PI * 2);
+  ctx.ellipse(x + w / 2, groundY, w * 0.5, 7 * p, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.drawImage(cabinCanvas, x, groundY - h, w, h);
-  // Chimney smoke puffs
-  for (let i = 0; i < 3; i++) {
-    const t = (((time * 0.35 + i / 3) % 1) + 1) % 1;
-    const sx = x + 27.5 * px + Math.sin((t + i) * 5) * 3 * px;
-    const sy = groundY - h - t * 18 * px;
-    ctx.globalAlpha = 0.55 * (1 - t);
-    ctx.fillStyle = '#e5e7eb';
-    ctx.beginPath();
-    ctx.arc(sx, sy, (1.5 + t * 3) * px, 0, Math.PI * 2);
-    ctx.fill();
+  ctx.drawImage(cabinCanvas, Math.round(x), Math.round(groundY - h), w, h);
+  // Chimney smoke: chunky pixel puffs (no soft circles)
+  for (let i = 0; i < 4; i++) {
+    const t = (((time * 0.3 + i / 4) % 1) + 1) % 1;
+    const sz = Math.round((3 + t * 5)) * p;
+    const sx = Math.round((x + 54 * p + Math.sin((t + i) * 5) * 5 * p) / p) * p;
+    const sy = Math.round((groundY - h - t * 34 * p) / p) * p;
+    ctx.globalAlpha = 0.7 * (1 - t);
+    ctx.fillStyle = '#3f3f46';
+    ctx.fillRect(sx - sz / 2 - p, sy - sz / 2 - p, sz + 2 * p, sz + 2 * p);
+    ctx.fillStyle = '#d4d4d8';
+    ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+    ctx.fillStyle = '#f4f4f5';
+    ctx.fillRect(sx - sz / 2, sy - sz / 2, sz / 2, sz / 2);
   }
   ctx.restore();
 }

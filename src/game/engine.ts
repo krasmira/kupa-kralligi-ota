@@ -1,3 +1,9 @@
+import { setBallSkin } from './renderer';
+import { ARENA_DAILY_TICKETS, RIVAL_NAMES, daySeed, modeMaxStages, pickRivalHero, todayKey } from './modes';
+import { randomModifiers } from './modifiers';
+import { applyAscension, applySPerk, ascensionStatMult, canSImbue, cardStars, rollSPerk, S_STONE_COST, getAscensionTiers } from './progression';
+import { decorateEnemies, getChapterModifiers, has as hasBh, type ChapterModifier } from './modifiers';
+import { BLEED_MULT, HERO_STATUS, POISON_ATK_PER_STACK, ROOT_MULT, bleedThreshold, emptyBoosts, st, type StatusBoosts } from './status';
 import { ArcheryGame } from './archery';
 import { applyPetToBuild, getPet, petMaxHpMult, petWaveRegenPct } from './pets';
 import { pickSpecies, pickBoss, getSpecies, type CombatRole } from './species';
@@ -74,6 +80,8 @@ import {
   type SaveData,
   type ShopOffer,
   type TalentId,
+  type GameMode,
+  type ModeResult,
 } from './types';
 
 export type WaveEventKind = 'chest' | 'trap' | 'merchant';
@@ -269,8 +277,30 @@ export class OriginalCupEngine {
   private shakeX = 0;
   private shakeY = 0;
   private hitStopTimer = 0;
+  /** Run-only status boosts from shop cards / chapter modifiers */
+  private stBoost: StatusBoosts = emptyBoosts();
+  private masteryStars = 0;
+  private freeRerolls = 0;
+  /** Active chapter rules (see modifiers.ts) */
+  private mods: ChapterModifier[] = [];
+  /** Set by special modes (endless / rush) to override chapter rules */
+  private modeModifiers: ChapterModifier[] | null = null;
+  /** Which game mode the current run belongs to */
+  private gameMode: GameMode = 'chapters';
+  private modeSavedChapter: number | null = null;
+  private modeBaseChapter = 1;
+  private waveKind: 'normal' | 'mini' | 'boss' = 'normal';
+  private modeResult: ModeResult | null = null;
+  /** Adaptive resolution: drops 1.5x → 1.0x backing store if the device can't hold ~45 fps in battle. */
+  private dprCap = 1.5;
+  private frameSamples: number[] = [];
+  private lastFrameAt = 0;
+  /** Game-feel: full-screen impact flash (0..1), capped at 3 bright flashes per second (WCAG 2.3.1) */
+  private screenFlash = 0;
+  private screenFlashColor = '#FFFFFF';
+  private flashTimes: number[] = [];
 
-  private speedMultiplier: 1 | 2 = 1;
+  private speedMultiplier: 1 | 2 | 3 = 1;
   private paused = false;
   private rafId: number | null = null;
   private lastTs = 0;
@@ -306,7 +336,7 @@ export class OriginalCupEngine {
 
   resizeCanvas(): void {
     // Pixel-art scene: 1.5x backing store is visually identical but ~27% fewer pixels to fill & upload than 1.75x.
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap);
     const w = Math.round(STAGE_W * dpr);
     const h = Math.round(STAGE_H * dpr);
     // Resizing a canvas wipes it (opaque canvas = solid black). Only resize when the
@@ -328,6 +358,7 @@ export class OriginalCupEngine {
   }
 
   pauseForLobby(): void {
+    this.exitMode();
     this.paused = true;
     this.stopLoop();
   }
@@ -625,6 +656,11 @@ export class OriginalCupEngine {
     let skipToggle = false;
     const loop = (ts: number) => {
       this.rafId = requestAnimationFrame(loop);
+      // 120/144 Hz phones: skip every other vsync → ~60 fps. Same look, half the GPU work, less heat & battery (thermal headroom).
+      if (ts - this.lastFrameAt < 10) return;
+      const interval = ts - this.lastFrameAt;
+      this.lastFrameAt = ts;
+      this.sampleFrame(interval);
       const rawDt = Math.min(0.05, Math.max(0, (ts - this.lastTs) / 1000));
       this.lastTs = ts;
       this.update(rawDt);
@@ -637,6 +673,21 @@ export class OriginalCupEngine {
     this.rafId = requestAnimationFrame(loop);
   }
 
+  /** Median frame interval over ~90 battle frames; if it's worse than ~42 fps, lower the canvas resolution once. */
+  private sampleFrame(interval: number): void {
+    if (this.dprCap <= 1 || this.paused || (this.phase !== 'combat' && this.phase !== 'walk')) return;
+    if (interval > 120 || interval <= 0) return; // tab switch / hitch — not representative
+    this.frameSamples.push(interval);
+    if (this.frameSamples.length < 90) return;
+    const sorted = this.frameSamples.slice().sort((a, b) => a - b);
+    this.frameSamples.length = 0;
+    const median = sorted[sorted.length >> 1];
+    if (median > 24 && (window.devicePixelRatio || 1) > 1.05) {
+      this.dprCap = 1;
+      this.resizeCanvas();
+    }
+  }
+
   private stopLoop(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -646,7 +697,8 @@ export class OriginalCupEngine {
 
   private getGoldMultiplier(): number {
     const talentGold = (this.save.talents.goldGain ?? 0) * 0.12;
-    return 1 + talentGold + this.build.goldBonusPct;
+    const modGold = this.mods.reduce((a, m) => a * (m.goldMult ?? 1), 1);
+    return (1 + talentGold + this.build.goldBonusPct) * modGold;
   }
 
   private computeHeroBaseStats(heroId: HeroId): {
@@ -724,9 +776,10 @@ export class OriginalCupEngine {
     const rawHp = def.baseHp * (1 + (lv - 1) * 0.16) + gearHp + talHp;
     const rawAtk = def.baseAtk * (1 + (lv - 1) * 0.16) + gearAtk + talAtk;
 
+    const ascM = ascensionStatMult(this.save.ascension?.[heroId] ?? 0);
     return {
-      maxHp: Math.round(rawHp * cardHpMult),
-      atk: Math.round(rawAtk * cardAtkMult),
+      maxHp: Math.round(rawHp * cardHpMult * ascM),
+      atk: Math.round(rawAtk * cardAtkMult * ascM),
       armorPct: Math.min(0.65, gearArmor + talArmor + cardArmor),
       bonusBalls: gearBalls + talBalls + cardBalls,
       critBonus: talCrit + cardCrit + gearCrit,
@@ -774,6 +827,55 @@ export class OriginalCupEngine {
   }
 
   startChapter(chapterNum: number): void {
+    this.exitMode();
+    this.startRun(chapterNum);
+  }
+
+  /** Leave a special mode and put the player's chapter pointer back. */
+  exitMode(): void {
+    if (this.modeSavedChapter !== null) {
+      this.save.chapter = this.modeSavedChapter;
+      this.modeSavedChapter = null;
+      this.persist();
+    }
+    this.gameMode = 'chapters';
+    this.modeModifiers = null;
+  }
+
+  getArenaTicketsLeft(): number {
+    if (this.save.arenaDay !== todayKey()) return ARENA_DAILY_TICKETS;
+    return Math.max(0, ARENA_DAILY_TICKETS - (this.save.arenaPlays ?? 0));
+  }
+
+  getModeResult(): ModeResult | null {
+    return this.modeResult;
+  }
+
+  /** Start Endless / Rush / Arena. */
+  startMode(mode: Exclude<GameMode, 'chapters'>): boolean {
+    if (mode === 'arena') {
+      if (this.getArenaTicketsLeft() <= 0) return false;
+      if (this.save.arenaDay !== todayKey()) {
+        this.save.arenaDay = todayKey();
+        this.save.arenaPlays = 0;
+      }
+      this.save.arenaPlays = (this.save.arenaPlays ?? 0) + 1;
+    }
+    if (mode === 'rush' && this.save.rushDay !== todayKey()) {
+      this.save.rushDay = todayKey();
+      this.save.rushRunsToday = 0;
+    }
+    this.exitMode();
+    this.modeSavedChapter = this.save.chapter;
+    this.gameMode = mode;
+    this.modeResult = null;
+    this.modeBaseChapter = Math.max(1, Math.min(CHAPTERS.length, this.save.bestChapter - (mode === 'endless' ? 3 : 2)));
+    this.modeModifiers = mode === 'rush' ? randomModifiers(daySeed(), 1) : [];
+    this.startRun(this.modeBaseChapter);
+    return true;
+  }
+
+  private startRun(chapterNum: number): void {
     const clamped = Math.max(1, Math.min(CHAPTERS.length, chapterNum));
     this.save.chapter = clamped;
     this.save.runsPlayed = (this.save.runsPlayed ?? 0) + 1;
@@ -792,7 +894,15 @@ export class OriginalCupEngine {
 
     const base = this.computeHeroBaseStats(this.save.selectedHero);
     this.build = this.createBaseBuild(this.save.selectedHero);
+    this.stBoost = emptyBoosts();
     applyPetToBuild(this.build, this.save.activePet);
+    applyAscension(this.save.selectedHero, this.save.ascension?.[this.save.selectedHero] ?? 0, this.build, this.stBoost);
+    for (const slot of Object.keys(this.save.gear) as GearSlot[]) {
+      const it = this.save.gear[slot];
+      if (it && it.equipped !== false && it.sPerk) applySPerk(it.sPerk, this.build, this.stBoost);
+    }
+    this.masteryStars = this.getHeroMasteryStars(this.save.selectedHero);
+    this.freeRerolls = this.masteryStars >= 8 ? 1 : 0;
     this.pickedSkills = {};
     this.heroMaxHp = Math.round(base.maxHp * petMaxHpMult(this.save.activePet));
     this.heroHp = this.heroMaxHp;
@@ -801,6 +911,15 @@ export class OriginalCupEngine {
     this.heroMeleeTargetId = null;
     this.cupBalls = Math.min(20, 6 + Math.floor(this.build.bonusCupBalls * 0.35));
     this.seedCupInsideBalls(this.cupBalls);
+    this.setRunModifiers(this.modeModifiers ?? getChapterModifiers(clamped));
+    if (this.masteryStars >= 12) {
+      const excl = getAvailableSkillCardsForHero(this.save.selectedHero).filter((c) => c.heroOnly === this.save.selectedHero);
+      const pick = excl[Math.floor(Math.random() * excl.length)];
+      if (pick) {
+        this.applyShopSkillEffect(pick.id);
+        this.pickedSkills[pick.id] = (this.pickedSkills[pick.id] ?? 0) + 1;
+      }
+    }
 
     this.particles = [];
     this.floatingTexts = [];
@@ -810,7 +929,7 @@ export class OriginalCupEngine {
 
     this.persist();
     // Only play the Princess kidnapping intro cutscene at the start of each Season (Ch 1, 16, 31, 46, 61)
-    if ((clamped - 1) % 15 === 0) {
+    if ((clamped - 1) % 15 === 0 && this.gameMode === 'chapters') {
       this.beginIntroStory();
     } else {
       this.beginWalkToStage(1);
@@ -967,7 +1086,7 @@ export class OriginalCupEngine {
         maxLife: 1,
       });
     }
-    if (this.save.chapter >= this.save.bestChapter && stageNum > this.save.bestStage) {
+    if (this.gameMode === 'chapters' && this.save.chapter >= this.save.bestChapter && stageNum > this.save.bestStage) {
       this.save.bestStage = stageNum;
       this.persist();
     }
@@ -982,6 +1101,16 @@ export class OriginalCupEngine {
     this.droppedBalls = [];
     this.meleeDashPhase = 'none';
     this.meleeAttackerId = null;
+
+    if (this.gameMode === 'arena') {
+      this.waveKind = 'boss';
+      this.spawnArenaRival(stageNum);
+      decorateEnemies(this.enemies, this.mods, this.save.chapter, 10);
+      this.emitHud(true);
+      return;
+    }
+    stageNum = this.modeWaveMapping(stageNum);
+    this.waveKind = stageNum === STAGES_PER_CHAPTER ? 'boss' : stageNum === 5 ? 'mini' : 'normal';
 
     const chap = this.save.chapter;
     const chapDef = CHAPTERS[(chap - 1) % CHAPTERS.length];
@@ -1062,8 +1191,236 @@ export class OriginalCupEngine {
       }
     }
 
-    this.callbacks.onToast(getText(this.save.lang).stageBanner(this.save.chapter, stageNum));
+    decorateEnemies(this.enemies, this.mods, this.save.chapter, stageNum);
+    if (this.gameMode === 'chapters') this.callbacks.onToast(getText(this.save.lang).stageBanner(this.save.chapter, stageNum));
     this.emitHud(true);
+  }
+
+  /** Apply chapter rules to the fresh run build. */
+  private setRunModifiers(mods: ChapterModifier[]): void {
+    this.mods = mods;
+    if (mods.length > 0) {
+      const tr = this.save.lang === 'tr';
+      const txt = mods.map((m) => (tr ? m.nameTr : m.nameEn)).join(' · ');
+      window.setTimeout(() => this.callbacks.onToast((tr ? 'Bölüm kuralı: ' : 'Chapter rule: ') + txt), 1900);
+    }
+    for (const m of mods) {
+      if (m.heroAtkMult) this.build.atkMult *= m.heroAtkMult;
+      if (m.heroHpMult) {
+        this.heroMaxHp = Math.max(1, Math.round(this.heroMaxHp * m.heroHpMult));
+        this.heroHp = this.heroMaxHp;
+      }
+      if (m.critDelta) this.build.critChance = Math.max(0, this.build.critChance + m.critDelta);
+    }
+  }
+
+  // ───────── Progression: ascension, mastery stars, S-gear ─────────
+  getHeroMasteryStars(heroId: HeroId): number {
+    const owned = this.save.heroCards ?? {};
+    return getHeroCardsForHero(heroId).reduce((a, c) => a + cardStars(owned[c.id] ?? 0), 0);
+  }
+
+  ascendHero(heroId: HeroId): boolean {
+    if (!this.save.unlockedHeroes.includes(heroId)) return false;
+    const cur = this.save.ascension?.[heroId] ?? 0;
+    const tiers = getAscensionTiers(heroId);
+    const next = tiers[cur];
+    if (!next) return false;
+    if ((this.save.heroLevels[heroId] ?? 1) < next.reqLevel || this.save.gems < next.gems) return false;
+    this.save.gems -= next.gems;
+    if (!this.save.ascension) this.save.ascension = {};
+    this.save.ascension[heroId] = cur + 1;
+    this.persist();
+    audio.playFanfare();
+    void haptics.heavy();
+    this.emitHud(true);
+    return true;
+  }
+
+  sImbueGear(slot: GearSlot): boolean {
+    const item = this.save.gear[slot];
+    if (!item || item.equipped === false || !canSImbue(item)) return false;
+    if ((this.save.sStones ?? 0) < S_STONE_COST) return false;
+    this.save.sStones = (this.save.sStones ?? 0) - S_STONE_COST;
+    item.sPerk = rollSPerk(slot, item.sPerk);
+    this.persist();
+    audio.playFanfare();
+    void haptics.heavy();
+    this.emitHud(true);
+    return true;
+  }
+
+  /** Endless / rush: map the running wave number onto chapter + wave for enemy generation. */
+  private modeWaveMapping(wave: number): number {
+    const tr = this.save.lang === 'tr';
+    if (this.gameMode === 'endless') {
+      const block = Math.floor((wave - 1) / 10);
+      this.save.chapter = Math.min(CHAPTERS.length, this.modeBaseChapter + block * 2);
+      const w = ((wave - 1) % 10) + 1;
+      if (w === 1 && block > 0) {
+        const add = randomModifiers(wave * 7 + 3, 3).find((m) => !this.mods.includes(m));
+        if (add) {
+          this.mods = [...this.mods, add];
+          this.callbacks.onToast((tr ? `Dalga ${wave}! Yeni kural: ` : `Wave ${wave}! New rule: `) + (tr ? add.nameTr : add.nameEn));
+        }
+      } else this.callbacks.onToast(tr ? `DALGA ${wave}` : `WAVE ${wave}`);
+      return w;
+    }
+    if (this.gameMode === 'rush') {
+      const block = Math.floor((wave - 1) / 5);
+      const w = ((wave - 1) % 5) + 1;
+      this.save.chapter = Math.min(CHAPTERS.length, this.modeBaseChapter + block * 2);
+      if (w === 1 && block > 0) {
+        const add = randomModifiers(daySeed() + block * 11, 4).find((m) => !this.mods.includes(m));
+        if (add) this.mods = [...this.mods, add];
+        const heal = Math.round(this.heroMaxHp * 0.3);
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + heal);
+        this.callbacks.onToast((tr ? `AŞAMA ${block + 1}/5` : `STAGE ${block + 1}/5`) + (add ? ` · ${tr ? add.nameTr : add.nameEn}` : ''));
+      } else this.callbacks.onToast(tr ? `AŞAMA ${block + 1} · DALGA ${w}/5` : `STAGE ${block + 1} · WAVE ${w}/5`);
+      return [2, 4, 5, 7, 10][w - 1];
+    }
+    return wave;
+  }
+
+  /** Arena round: one rival champion (a hero) scaled to the player's power. */
+  private spawnArenaRival(round: number): void {
+    const tr = this.save.lang === 'tr';
+    const base = this.computeHeroBaseStats(this.save.selectedHero);
+    const seed = daySeed() * 3 + (this.save.arenaPlays ?? 0) * 17 + round * 5;
+    const rival = pickRivalHero(seed, this.save.selectedHero);
+    const name = RIVAL_NAMES[seed % RIVAL_NAMES.length];
+    const trophies = this.save.arenaTrophies ?? 0;
+    const k = (1 + (round - 1) * 0.22) * (1 + Math.min(1.2, trophies / 2500));
+    const hp = Math.round(base.maxHp * 1.5 * k);
+    this.enemies.push({
+      id: this.nextId++,
+      kind: 'orc',
+      isBoss: true,
+      nameTr: name[0],
+      nameEn: name[1],
+      x: 332 + 215,
+      homeX: 332,
+      y: GROUND_Y + 14,
+      hp,
+      maxHp: hp,
+      atk: Math.max(4, Math.round(base.atk * 0.62 * k)),
+      scale: 1.2,
+      ranged: HEROES[rival].ranged,
+      frozen: false,
+      burning: 0,
+      hitFlash: 0,
+      attackAnim: 0,
+      walkPhase: 0,
+      dead: false,
+      deathAlpha: 1,
+      rivalHero: rival,
+      bh: round >= 2 ? ['counter'] : [],
+    });
+    this.callbacks.onToast(tr ? `TUR ${round}/3 · ${name[0]} (${HEROES[rival].nameTr})` : `ROUND ${round}/3 · ${name[1]} (${HEROES[rival].nameEn})`);
+  }
+
+  /** End of a special-mode run: record, rewards, leagues. */
+  private finishMode(win: boolean): void {
+    const mode = this.gameMode;
+    let gold = 0;
+    let gems = 0;
+    let stones = 0;
+    let trophies = 0;
+    let record = false;
+    let score = 0;
+    const gm = this.getGoldMultiplier();
+    if (mode === 'endless') {
+      score = Math.max(0, this.stage - 1);
+      record = score > (this.save.endlessBest ?? 0);
+      if (record) this.save.endlessBest = score;
+      gold = Math.round(30 * score * gm);
+      gems = Math.floor(score / 2) + (record ? 10 : 0);
+      stones = Math.floor(score / 10);
+    } else if (mode === 'rush') {
+      score = win ? 25 : Math.max(0, this.stage - 1);
+      const stagesDone = Math.floor(score / 5);
+      const first = (this.save.rushRunsToday ?? 0) === 0;
+      const f = first ? 1 : 0.25;
+      gold = Math.round(250 * stagesDone * f * gm);
+      gems = Math.round(12 * stagesDone * f);
+      stones = first ? (stagesDone >= 5 ? 2 : stagesDone >= 3 ? 1 : 0) : 0;
+      this.save.rushRunsToday = (this.save.rushRunsToday ?? 0) + 1;
+      record = score > (this.save.rushBest ?? 0);
+      if (record) this.save.rushBest = score;
+    } else if (mode === 'arena') {
+      score = win ? 3 : Math.max(0, this.stage - 1);
+      trophies = win ? 30 : -15;
+      this.save.arenaTrophies = Math.max(0, (this.save.arenaTrophies ?? 0) + trophies);
+      gems = win ? 20 : score * 5;
+      gold = Math.round((win ? 400 : 100 * score) * gm);
+    }
+    this.save.gold += gold;
+    this.save.gems += gems;
+    this.save.sStones = (this.save.sStones ?? 0) + stones;
+    this.runGoldEarned += gold;
+    this.runGemsEarned += gems;
+    this.modeResult = { mode, win, score, gold, gems, stones, trophies, record };
+    this.phase = win ? 'chapter_clear' : 'defeat';
+    this.persist();
+    if (win) {
+      audio.playFanfare();
+      void haptics.heavy();
+    }
+    this.emitHud(true);
+  }
+
+  /** Revive with gems (no ad). */
+  reviveWithGems(cost: number): boolean {
+    if (this.phase !== 'defeat' || this.gameMode !== 'chapters' || this.save.gems < cost) return false;
+    this.save.gems -= cost;
+    this.reviveFromAd();
+    return true;
+  }
+
+  buyOrEquipBallSkin(id: string, gems: number): boolean {
+    if (!this.save.ownedBallSkins) this.save.ownedBallSkins = ['classic'];
+    if (!this.save.ownedBallSkins.includes(id)) {
+      if (this.save.gems < gems) return false;
+      this.save.gems -= gems;
+      this.save.ownedBallSkins.push(id);
+    }
+    this.save.ballSkin = id;
+    this.persist();
+    audio.playBuyCard();
+    this.emitHud(true);
+    this.renderNow();
+    return true;
+  }
+
+  /** Mailbox reward claim. */
+  claimMail(id: string, gold: number, gems: number, stones: number): boolean {
+    if (!this.save.mailClaimed) this.save.mailClaimed = [];
+    if (this.save.mailClaimed.includes(id)) return false;
+    this.save.mailClaimed.push(id);
+    this.save.gold += gold;
+    this.save.gems += gems;
+    this.save.sStones = (this.save.sStones ?? 0) + stones;
+    this.persist();
+    audio.playFanfare();
+    this.emitHud(true);
+    return true;
+  }
+
+  getGameMode(): GameMode {
+    return this.gameMode;
+  }
+
+  getRunModifiers(): ChapterModifier[] {
+    return this.mods;
+  }
+
+  /** Effective attack of a foe: aura from allies, avenge stacks, frenzy at low HP. */
+  private enemyAtk(e: CombatEnemy): number {
+    let m = 1;
+    for (const o of this.enemies) if (o !== e && !o.dead && hasBh(o, 'aura')) m += 0.2;
+    if (e.enraged) m += 0.2 * e.enraged;
+    if (hasBh(e, 'frenzy') && e.hp < e.maxHp * 0.4) m += 0.4;
+    return Math.max(1, Math.round(e.atk * m));
   }
 
   // PHASE 2: CLASSIC CUP POUR & MULTIPLIER PLINKO (with Royal Goblet, Treasure Chests & Bounce!)
@@ -1301,6 +1658,9 @@ export class OriginalCupEngine {
     this.cannonImpactY = iy;
     this.cannonImpactRing = 1;
     this.shakeMag = Math.max(this.shakeMag, isTnt ? 12 : 6.5);
+    this.spawnRing(ix, iy, isTnt ? '#FDBA74' : '#FEF9C3', isTnt ? 110 : 60, isTnt ? 0.42 : 0.3);
+    this.spawnSparks(ix, iy, isTnt ? '#FB923C' : '#FDE047', isTnt ? 16 : 8, isTnt ? 330 : 240);
+    if (isTnt) this.flashScreen(0.4, '#FFE4C4');
 
     this.spawnParticles(ix, iy, isTnt ? '#EF4444' : '#FDE047', isTnt ? 24 : 14, isTnt ? 260 : 175);
     this.spawnParticles(ix, iy, isTnt ? '#F97316' : '#FFFFFF', isTnt ? 16 : 8, isTnt ? 210 : 130);
@@ -1808,7 +2168,8 @@ export class OriginalCupEngine {
     this.rerollCost = Math.max(12, Math.min(28, 12 + this.stage * 2));
     this.rollShopOffers();
     this.shopGetAllOffered = !this.runGetAllUsed && this.stage >= 3 && this.stage % 3 === 0;
-    this.spawnPreviewEnemiesForStage(Math.min(STAGES_PER_CHAPTER, this.stage + 1));
+    if (this.gameMode === 'chapters') this.spawnPreviewEnemiesForStage(Math.min(STAGES_PER_CHAPTER, this.stage + 1));
+    else this.enemies = [];
     this.maybeRollWaveEvent();
     this.persist();
     audio.playFanfare();
@@ -1928,16 +2289,42 @@ export class OriginalCupEngine {
 
     const scale = 1 + (this.stage - 1) * 0.22 + this.build.cardsBought * 0.08;
     const freeIdx = this.stage === 1 ? 1 : Math.random() < 0.25 ? 1 : -1;
+    const heroDisc = this.masteryStars >= 4 ? 0.75 : 1;
     this.shopOffers = picks.map((def, idx) => ({
       offerId: this.nextId++,
       def,
-      cost: idx === freeIdx ? 0 : Math.max(18, Math.round(def.baseCost * 1.95 * scale)),
+      cost: idx === freeIdx ? 0 : Math.max(14, Math.round(def.baseCost * 1.95 * scale * (def.heroOnly ? heroDisc : 1))),
       bought: false,
     }));
   }
 
   private applyShopSkillEffect(skillId: string): void {
     switch (skillId) {
+      case 'st_bleed':
+        this.stBoost.bleed += 1;
+        break;
+      case 'st_poison':
+        this.stBoost.poison += 1;
+        this.stBoost.poisonDmg += 0.25;
+        break;
+      case 'st_chill':
+        this.stBoost.chill += 20;
+        break;
+      case 'st_stun':
+        this.stBoost.stun += 0.08;
+        break;
+      case 'st_blind':
+        this.stBoost.blind += 0.12;
+        break;
+      case 'true_dmg':
+        this.stBoost.trueDmg += 0.15;
+        break;
+      case 'anti_heal':
+        this.stBoost.antiHeal = Math.min(0.9, this.stBoost.antiHeal + 0.5);
+        break;
+      case 'haste':
+        this.stBoost.haste += 0.25;
+        break;
       case 'extra_shot':
         this.build.extraShots += 1;
         break;
@@ -2184,7 +2571,16 @@ export class OriginalCupEngine {
   }
 
   rerollShop(): boolean {
-    if (this.phase !== 'shop' || this.shopPicked || this.cupBalls < this.rerollCost) return false;
+    if (this.phase !== 'shop' || this.shopPicked) return false;
+    if (this.freeRerolls > 0) {
+      this.freeRerolls -= 1;
+      audio.unlock();
+      this.rollShopOffers();
+      audio.playPegPing();
+      this.emitHud(true);
+      return true;
+    }
+    if (this.cupBalls < this.rerollCost) return false;
     audio.unlock();
     this.cupBalls -= this.rerollCost;
     this.rerollCost = Math.round(this.rerollCost * 1.35);
@@ -2588,7 +2984,7 @@ export class OriginalCupEngine {
   }
 
   toggleSpeed(): void {
-    this.speedMultiplier = this.speedMultiplier === 1 ? 2 : 1;
+    this.speedMultiplier = this.speedMultiplier === 1 ? 2 : this.speedMultiplier === 2 ? 3 : 1;
     this.emitHud(true);
   }
 
@@ -2727,13 +3123,13 @@ export class OriginalCupEngine {
       timeScale = 0.06;
     }
     // Base tempo: battles play ~35% faster than before (x2 still doubles on top).
-    const dt = rawDt * this.speedMultiplier * timeScale * GAME_TEMPO;
+    const dt = rawDt * this.speedMultiplier * timeScale * GAME_TEMPO * (1 + Math.min(0.6, this.stBoost.haste));
     pixelFx.update(dt);
 
     // Game-Feel Smooth Trauma-Squared Summed-Sine Shake (no noisy per-frame random jitter!)
     if (this.shakeMag > 0.15) {
       const norm = Math.min(1, this.shakeMag / 12);
-      const power = norm * norm * 12;
+      const power = norm * norm * 12 * (this.save.shakeStrength ?? 0.8);
       const t = this.elapsedSec * 42;
       this.shakeX = power * Math.sin(t * 1.7);
       this.shakeY = power * 0.72 * Math.sin(t * 2.3);
@@ -2745,6 +3141,7 @@ export class OriginalCupEngine {
     }
 
     if (this.cupPulse > 0) this.cupPulse = Math.max(0, this.cupPulse - rawDt * 4.5);
+    if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - rawDt * (this.screenFlashColor === '#EF4444' ? 2.6 : 5.5));
 
     if (this.phase === 'intro_story') {
       this.updateIntroStory(rawDt);
@@ -2756,17 +3153,25 @@ export class OriginalCupEngine {
       this.updateCupInsideBalls(dt);
     } else if (this.phase === 'pour') {
       // Keep Cup Drop at a smooth, watchable speed even if x2 battle speed is active!
-      this.updatePour(rawDt * (this.speedMultiplier === 2 ? 1.15 : 1));
+      this.updatePour(rawDt * (this.speedMultiplier >= 2 ? 1.15 : 1));
     } else {
       this.updateCupInsideBalls(rawDt);
     }
 
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    // Swap-remove (no splice shuffling) — order doesn't matter for particles.
+    const parts = this.particles;
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
       p.life -= rawDt;
       if (p.life <= 0) {
-        this.particles.splice(i, 1);
+        parts[i] = parts[parts.length - 1];
+        parts.pop();
         continue;
+      }
+      if (p.kind === 'dust') {
+        const drag = Math.max(0, 1 - rawDt * 5);
+        p.vx *= drag;
+        p.vy *= drag;
       }
       p.vy += p.gravity * rawDt;
       p.x += p.vx * rawDt;
@@ -2782,6 +3187,7 @@ export class OriginalCupEngine {
         continue;
       }
       ft.y += ft.vy * rawDt;
+      if (ft.vx) ft.x += ft.vx * rawDt;
     }
 
     const now = performance.now();
@@ -2862,7 +3268,7 @@ export class OriginalCupEngine {
       this.turn = 'hero';
       this.onWaveStartSkills();
       // Our hero ALWAYS starts first on every new wave!
-      this.shotsLeft = 1 + this.build.extraShots;
+      this.shotsLeft = 1 + this.build.extraShots + (Math.random() < this.stBoost.haste ? 1 : 0);
       this.shotDelay = 0.04;
       this.turnTimer = 0.22;
       this.pendingStrikeMult = 1;
@@ -3054,9 +3460,19 @@ export class OriginalCupEngine {
     // Check Stage Clear!
     const aliveEnemies = this.enemies.filter((e) => !e.dead);
     if (aliveEnemies.length === 0 && this.projectiles.length === 0 && this.droppedBalls.length === 0) {
+      if (this.gameMode !== 'chapters') {
+        const max = modeMaxStages(this.gameMode);
+        if (max > 0 && this.stage >= max) this.finishMode(true);
+        else this.finishWaveRewards();
+        return;
+      }
       if (this.stage >= STAGES_PER_CHAPTER) {
         const chapGold = Math.round((80 + this.save.chapter * 40) * this.getGoldMultiplier());
         const chapGems = 12 + this.save.chapter * 4;
+        if (this.save.chapter >= 6) {
+          const stones = this.save.chapter % 15 === 0 ? 3 : 1;
+          this.save.sStones = (this.save.sStones ?? 0) + stones;
+        }
         this.save.gold += chapGold;
         this.save.gems += chapGems;
         this.runGoldEarned += chapGold;
@@ -3221,7 +3637,7 @@ export class OriginalCupEngine {
         if (attacker.x <= hitStopX) {
           attacker.x = hitStopX;
           attacker.attackAnim = 1;
-          this.damageHero(attacker.atk, attacker);
+          this.damageHero(this.enemyAtk(attacker), attacker);
           this.meleeDashPhase = 'back';
         }
         return;
@@ -3303,7 +3719,7 @@ export class OriginalCupEngine {
           }
           // Regenerating species heal a little at the start of their turn
           if (!attacker.dead && getSpecies(attacker.speciesId)?.trait === 'regen' && attacker.hp < attacker.maxHp) {
-            const heal = Math.max(1, Math.round(attacker.maxHp * 0.06));
+            const heal = Math.max(0, Math.round(attacker.maxHp * 0.06 * this.enemyHealMult()));
             attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
             this.floatingTexts.push({
               x: attacker.x,
@@ -3315,6 +3731,12 @@ export class OriginalCupEngine {
               life: 0.7,
               maxLife: 0.7,
             });
+          }
+
+          // Status ticks at the start of this foe's turn (poison, bleeding, stun, blind, root)
+          if (!attacker.dead && attacker.st && this.tickEnemyStatus(attacker)) {
+            this.turnTimer = 0.2;
+            return;
           }
 
           // Apply Flame Burn DoT at start of enemy's turn!
@@ -3344,7 +3766,11 @@ export class OriginalCupEngine {
             }
           }
 
-          if (attacker.frozen || attacker.stuck) {
+          if (attacker.st && attacker.st.stun > 0) {
+            attacker.st.stun -= 1;
+            this.statusText(attacker, this.save.lang === 'tr' ? 'SERSEM!' : 'STUNNED!', '#FDE047');
+            this.turnTimer = 0.22;
+          } else if (attacker.frozen || attacker.stuck) {
             const wasStuck = !attacker.frozen;
             attacker.frozen = false;
             attacker.stuck = false;
@@ -3369,7 +3795,7 @@ export class OriginalCupEngine {
               vx: -380,
               vy: 0,
               targetId: attacker.id,
-              damage: attacker.atk,
+              damage: this.enemyAtk(attacker),
               isCrit: false,
               fromEnemy: true,
               kind: 'enemy_bolt',
@@ -3381,7 +3807,11 @@ export class OriginalCupEngine {
             // Melee enemy has a 2-step walking distance to reach safe melee strike range (never overlapping hero!)
             const standX = this.heroX + this.getEnemySafeGap(attacker) + 12;
             const remDist = attacker.homeX - standX;
-            if (remDist > 10) {
+            if (remDist > 10 && attacker.st && attacker.st.root > 0) {
+              // Rooted: can't advance this turn
+              this.statusText(attacker, this.save.lang === 'tr' ? 'KÖK!' : 'ROOTED!', '#86EFAC');
+              this.turnTimer = 0.2;
+            } else if (remDist > 10) {
               // Step 1 advances halfway; Step 2 reaches standX!
               const stepDist = remDist > 75 ? Math.round(remDist * 0.52) : remDist;
               attacker.homeX = Math.max(standX, attacker.homeX - stepDist);
@@ -3398,9 +3828,15 @@ export class OriginalCupEngine {
           }
         } else {
           // Enemies finished their turn -> recharge hero shots for next Hero turn!
+          const drain = this.mods.reduce((a, m) => a + (m.turnDrain ?? 0), 0);
+          if (drain > 0 && this.heroHp > 1) {
+            const d = Math.max(1, Math.round(this.heroMaxHp * drain));
+            this.heroHp = Math.max(1, this.heroHp - d);
+            this.floatingTexts.push({ x: this.heroX, y: GROUND_Y - 64, vy: -26, text: `-${d}`, color: '#A78BFA', scale: 0.85, life: 0.6, maxLife: 0.6 });
+          }
           this.turn = 'hero';
           this.skKillChainUsed = 0;
-          this.shotsLeft = 1 + this.build.extraShots;
+          this.shotsLeft = 1 + this.build.extraShots + (Math.random() < this.stBoost.haste ? 1 : 0);
           this.shotDelay = 0.04;
           this.turnTimer = 0.22;
           this.pendingStrikeMult = 1;
@@ -3513,9 +3949,19 @@ export class OriginalCupEngine {
       });
       return;
     }
+    // True damage: a slice of the hit that ignores armour and shields
+    const trueSlice = this.stBoost.trueDmg > 0 ? Math.max(1, Math.round(damage * this.stBoost.trueDmg)) : 0;
     if (sp?.trait === 'armored') damage = Math.max(1, Math.round(damage * 0.75));
     // Shield species: the first hit only breaks the shield
     if (sp?.trait === 'shield' && enemy.shieldUp !== false) {
+      if (trueSlice > 0) {
+        enemy.hp -= trueSlice;
+        this.floatingTexts.push({ x: enemy.x + 10, y: enemy.y - 58 * enemy.scale, vy: -26, text: `-${trueSlice}`, color: '#F5F5F5', scale: 0.8, life: 0.6, maxLife: 0.6 });
+        if (enemy.hp <= 0) {
+          this.killEnemy(enemy);
+          return;
+        }
+      }
       enemy.shieldUp = false;
       enemy.hitFlash = 1;
       pixelFx.spawn('hit-spark', enemy.x - 10, enemy.y - 20, { scale: 0.9, speed: 1.3 });
@@ -3539,6 +3985,10 @@ export class OriginalCupEngine {
     if (sk.bossDmg > 0 && enemy.isBoss) damage *= 1 + sk.bossDmg;
     if (sk.frozenBonus > 0 && enemy.frozen) damage *= 1 + sk.frozenBonus;
     if (sk.burnBonus > 0 && enemy.burning > 0) damage *= 1 + sk.burnBonus;
+    if (enemy.st) {
+      if (enemy.st.bleedTurns > 0) damage *= BLEED_MULT;
+      if (enemy.st.root > 0) damage *= ROOT_MULT;
+    }
     if (sk.mark > 0) {
       if (enemy.marked) damage *= 1 + sk.mark;
       enemy.marked = true;
@@ -3547,7 +3997,7 @@ export class OriginalCupEngine {
     damage = Math.max(1, Math.round(damage));
     let isHeadshot = !enemy.isBoss && this.build.headshotChance > 0 && Math.random() < this.build.headshotChance;
     if (!isHeadshot && sk.execute > 0 && !enemy.isBoss && enemy.hp - damage < enemy.maxHp * sk.execute) isHeadshot = true;
-    const finalDmg = isHeadshot ? enemy.hp : damage;
+    let finalDmg = isHeadshot ? enemy.hp : damage;
     if (sk.weaken > 0 && (enemy.weakened ?? 0) < 3) {
       enemy.weakened = (enemy.weakened ?? 0) + 1;
       enemy.atk = Math.max(1, Math.round(enemy.atk * (1 - sk.weaken)));
@@ -3571,22 +4021,38 @@ export class OriginalCupEngine {
       this.heroHitFlash = Math.max(this.heroHitFlash, 0.5);
     }
 
+    if (trueSlice > 0 && !isHeadshot) finalDmg += trueSlice;
     enemy.hp -= finalDmg;
     enemy.hitFlash = 1;
+    if (enemy.hp > 0) this.applyHeroStatus(enemy);
+    if (enemy.hp > 0 && hasBh(enemy, 'counter') && Math.random() < 0.25 && this.heroHp > 0) {
+      this.statusText(enemy, this.save.lang === 'tr' ? 'KARŞILIK!' : 'COUNTER!', '#FB923C');
+      this.damageHero(Math.round(this.enemyAtk(enemy) * 0.35), null);
+    }
+    // Feedback tiers (game-feel): normal hit = small, crit/headshot = medium, boss kill = large.
+    const hitY = enemy.y - 30 * enemy.scale;
     if (isCrit || isHeadshot) {
       this.shakeMag = Math.max(this.shakeMag, 6.2);
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.045);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.05);
       pixelFx.spawn('crit-hit', enemy.x, enemy.y - 6, { scale: 0.76, speed: 1.4 });
+      this.spawnSparks(enemy.x, hitY, '#FDE047', 9, 260);
+      this.spawnRing(enemy.x, hitY, '#FEF08A', 34 * enemy.scale, 0.26);
     } else {
       pixelFx.spawn('hit-spark', enemy.x, enemy.y - 10, { scale: 0.7, speed: 1.45 });
+      this.spawnSparks(enemy.x, hitY, '#FFF7D6', 4, 190);
     }
     if (enemy.hp <= 0 && enemy.isBoss) {
       this.shakeMag = Math.max(this.shakeMag, 11);
-      this.hitStopTimer = Math.max(this.hitStopTimer, 0.095);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.12);
+      this.spawnRing(enemy.x, hitY, '#FFFFFF', 120, 0.5);
+      this.spawnRing(enemy.x, hitY, '#FACC15', 80, 0.38);
+      this.spawnSparks(enemy.x, hitY, '#FACC15', 26, 340);
+      this.flashScreen(0.55);
     }
 
     if (this.build.lifestealPct > 0) {
-      const heal = Math.max(1, Math.round(finalDmg * this.build.lifestealPct));
+      const lsMult = this.mods.reduce((a, m) => a * (m.lifestealMult ?? 1), 1);
+      const heal = Math.max(1, Math.round(finalDmg * this.build.lifestealPct * lsMult));
       this.heroHp = Math.min(this.heroMaxHp, this.heroHp + heal);
       pixelFx.spawn('heal', this.heroX, GROUND_Y + 4, { scale: 0.72, speed: 1.5 });
     }
@@ -3609,6 +4075,7 @@ export class OriginalCupEngine {
       x: enemy.x + (Math.random() - 0.5) * 14,
       y: enemy.y - 68 * enemy.scale,
       vy: -34,
+      vx: (Math.random() - 0.5) * 46,
       text: isHeadshot ? (this.save.lang === 'tr' ? 'TEK ATTI!' : 'HEADSHOT!') : isCrit ? `${finalDmg}!` : `${finalDmg}`,
       color: isHeadshot ? '#FACC15' : isCrit ? '#FDE047' : '#FFFFFF',
       scale: isHeadshot ? 1.22 : isCrit ? 1.15 : 0.95,
@@ -3624,6 +4091,10 @@ export class OriginalCupEngine {
   private killEnemy(enemy: CombatEnemy): void {
     if (enemy.dead) return;
     enemy.dead = true;
+    this.onEnemyDeathBehaviours(enemy);
+    // Death puff: dust kicked up at the feet + a soft shockwave (medium tier)
+    this.spawnDust(enemy.x, enemy.y, enemy.isBoss ? 14 : 7);
+    if (!enemy.isBoss) this.spawnRing(enemy.x, enemy.y - 24 * enemy.scale, 'rgba(255,255,255,0.9)', 40 * enemy.scale, 0.3);
     if (getSpecies(enemy.speciesId)?.trait === 'bomber' && this.heroHp > 0) {
       pixelFx.spawn('small-explosion', enemy.x, enemy.y - 10, { scale: 0.8, speed: 1.3 });
       this.shakeMag = Math.max(this.shakeMag, 9);
@@ -3703,6 +4174,11 @@ export class OriginalCupEngine {
 
   private damageHero(rawAtk: number, attacker: CombatEnemy | null): void {
     const sk = this.build.sk;
+    // Blinded foes swing wild: 50% miss
+    if (attacker && attacker.st && attacker.st.blind > 0 && Math.random() < 0.5) {
+      this.statusText(attacker, this.save.lang === 'tr' ? 'ISKA!' : 'MISS!', '#CBD5E1');
+      return;
+    }
     // Parry: tapped within ~0.32s before the hit -> block most of it and strike back
     if (attacker && !this.autoBattle && this.elapsedSec - this.parryTapAt <= 0.32) {
       this.parryTapAt = -10;
@@ -3764,14 +4240,17 @@ export class OriginalCupEngine {
     }
     this.addSuperEnergy(9);
     if (attacker && !attacker.dead && asp?.trait === 'vampire') {
-      attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.round(mitigated * 0.4));
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.round(mitigated * 0.4 * this.enemyHealMult()));
     }
     this.heroHitFlash = 1;
     this.shakeMag = Math.max(this.shakeMag, 6);
+    // Red edge pulse — reads as "I got hurt" without covering the action
+    this.flashScreen(Math.min(0.55, 0.25 + (mitigated / Math.max(1, this.heroMaxHp)) * 2.5), '#EF4444');
     this.floatingTexts.push({
       x: this.heroX,
       y: GROUND_Y - 58,
       vy: -30,
+      vx: -18,
       text: `-${mitigated}`,
       color: '#FB7185',
       scale: 1.08,
@@ -3807,6 +4286,7 @@ export class OriginalCupEngine {
     }
     if (this.heroHp <= 0) {
       this.phase = 'defeat';
+      if (this.gameMode !== 'chapters') this.finishMode(false);
       this.persist();
       this.emitHud(true);
     } else {
@@ -4487,9 +4967,156 @@ export class OriginalCupEngine {
     }
   }
 
+  private onEnemyDeathBehaviours(enemy: CombatEnemy): void {
+    const tr = this.save.lang === 'tr';
+    const allies = this.enemies.filter((o) => o !== enemy && !o.dead);
+    if (hasBh(enemy, 'explode') && this.heroHp > 0 && getSpecies(enemy.speciesId)?.trait !== 'bomber') {
+      const dmg = Math.max(1, Math.round(this.heroMaxHp * (enemy.isBoss ? 0.1 : 0.05)));
+      pixelFx.spawn('small-explosion', enemy.x, enemy.y - 10, { scale: 0.7, speed: 1.4 });
+      this.spawnRing(enemy.x, enemy.y - 20, '#FB923C', 60, 0.3);
+      this.shakeMag = Math.max(this.shakeMag, 6);
+      this.heroHp = Math.max(1, this.heroHp - dmg);
+      this.heroHitFlash = 0.8;
+      this.floatingTexts.push({ x: this.heroX, y: GROUND_Y - 70, vy: -30, vx: -12, text: `-${dmg}`, color: '#FB923C', scale: 1, life: 0.7, maxLife: 0.7 });
+    }
+    if (hasBh(enemy, 'deathheal')) {
+      for (const o of allies) {
+        const heal = Math.max(0, Math.round(o.maxHp * 0.12 * this.enemyHealMult()));
+        o.hp = Math.min(o.maxHp, o.hp + heal);
+        pixelFx.spawn('heal', o.x, o.y + 4, { scale: 0.6, speed: 1.4 });
+        this.floatingTexts.push({ x: o.x, y: o.y - 70 * o.scale, vy: -28, text: `+${heal}`, color: '#4ADE80', scale: 0.9, life: 0.7, maxLife: 0.7 });
+      }
+    }
+    for (const o of allies) {
+      if (hasBh(o, 'avenge') && (o.enraged ?? 0) < 3) {
+        o.enraged = (o.enraged ?? 0) + 1;
+        this.statusText(o, tr ? 'ÖFKELENDİ!' : 'ENRAGED!', '#F87171');
+      }
+    }
+    const extraBalls = this.mods.reduce((a, m) => a + (m.ballsPerKill ?? 0), 0);
+    if (extraBalls > 0) this.spawnDroppedBall(enemy.x, enemy.y - 26, extraBalls, 'white');
+  }
+
+  /** Anti-heal: enemies heal less when the hero has wound-inflicting cards. */
+  private enemyHealMult(): number {
+    return Math.max(0.1, 1 - this.stBoost.antiHeal);
+  }
+
+  // ───────── Status effects ─────────
+  private statusText(e: CombatEnemy, text: string, color: string): void {
+    this.floatingTexts.push({ x: e.x, y: e.y - 82 * e.scale, vy: -26, text, color, scale: 0.85, life: 0.75, maxLife: 0.75 });
+  }
+
+  /** Apply the selected hero's signature statuses (+ run boosts) on a direct hit. */
+  private applyHeroStatus(enemy: CombatEnemy): void {
+    const kit = HERO_STATUS[this.save.selectedHero];
+    const b = this.stBoost;
+    const s = st(enemy);
+    const tr = this.save.lang === 'tr';
+    const bleedAdd = (kit.bleed ?? 0) + b.bleed;
+    if (bleedAdd > 0 && s.bleedTurns <= 0) {
+      s.bleed += bleedAdd;
+      if (s.bleed >= bleedThreshold(enemy)) {
+        s.bleed = 0;
+        s.bleedTurns = 2;
+        this.statusText(enemy, tr ? 'KANIYOR!' : 'BLEEDING!', '#F87171');
+        this.spawnSparks(enemy.x, enemy.y - 30 * enemy.scale, '#DC2626', 8, 200);
+      }
+    }
+    const poisonAdd = (kit.poison ?? 0) + b.poison;
+    if (poisonAdd > 0) s.poison = Math.min(30, s.poison + poisonAdd);
+    if (kit.burn) enemy.burning = Math.min(5, enemy.burning + kit.burn);
+    const chillAdd = (kit.chill ?? 0) + b.chill;
+    if (chillAdd > 0 && !enemy.frozen) {
+      s.chill += enemy.isBoss ? chillAdd * 0.5 : chillAdd;
+      if (s.chill >= 100) {
+        s.chill = 0;
+        enemy.frozen = true;
+        this.statusText(enemy, tr ? 'DONDU!' : 'FROZEN!', '#7DD3FC');
+        pixelFx.spawn('frost-nova', enemy.x, enemy.y + 4, { scale: 0.5, speed: 1.6 });
+      }
+    }
+    const stunCh = (kit.stunChance ?? 0) + b.stun;
+    if (stunCh > 0 && s.stun <= 0 && Math.random() < (enemy.isBoss ? stunCh * 0.4 : stunCh)) {
+      s.stun = 1;
+      this.statusText(enemy, tr ? 'SERSEMLEDİ!' : 'STUN!', '#FDE047');
+    }
+    const blindCh = (kit.blindChance ?? 0) + b.blind;
+    if (blindCh > 0 && s.blind <= 0 && Math.random() < blindCh) {
+      s.blind = 2;
+      this.statusText(enemy, tr ? 'KÖR!' : 'BLIND!', '#E2E8F0');
+    }
+    if (kit.rootChance && s.root <= 0 && !enemy.isBoss && Math.random() < kit.rootChance) {
+      s.root = 2;
+      this.statusText(enemy, tr ? 'KÖK SALDI!' : 'ROOTED!', '#86EFAC');
+    }
+  }
+
+  /** Start-of-turn ticks. Returns true if the foe died from it. */
+  private tickEnemyStatus(e: CombatEnemy): boolean {
+    const s = e.st!;
+    if (s.poison > 0) {
+      const base = this.computeHeroBaseStats(this.save.selectedHero);
+      const dmg = Math.max(2, Math.round(base.atk * this.build.atkMult * POISON_ATK_PER_STACK * (1 + this.stBoost.poisonDmg) * s.poison));
+      e.hp -= dmg;
+      e.hitFlash = 0.6;
+      s.poison -= 1;
+      this.spawnParticles(e.x, e.y - 30, '#84CC16', 5, 80);
+      this.floatingTexts.push({ x: e.x + 8, y: e.y - 70 * e.scale, vy: -28, text: `-${dmg}`, color: '#A3E635', scale: 0.9, life: 0.65, maxLife: 0.65 });
+      if (e.hp <= 0) {
+        this.killEnemy(e);
+        return true;
+      }
+    }
+    if (s.bleedTurns > 0) s.bleedTurns -= 1;
+    if (s.blind > 0) s.blind -= 1;
+    if (s.root > 0) s.root -= 1;
+    return false;
+  }
+
+  // ───────── Game-feel helpers (juice): sparks, shockwave rings, dust puffs, screen flash ─────────
+  private spawnSparks(x: number, y: number, color: string, count: number, speed: number): void {
+    const room = 200 - this.particles.length;
+    if (room <= 0) return;
+    if (count > room) count = room;
+    for (let i = 0; i < count; i++) {
+      const a = -Math.PI * 0.5 + (Math.random() - 0.5) * Math.PI * 1.6;
+      const spd = speed * (0.55 + Math.random() * 0.75);
+      const maxLife = 0.16 + Math.random() * 0.16;
+      this.particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 1.6 + Math.random() * 1.6, color, life: maxLife, maxLife, gravity: 520, kind: 'spark' });
+    }
+  }
+
+  private spawnRing(x: number, y: number, color: string, radius: number, life = 0.32): void {
+    if (this.particles.length >= 200) return;
+    this.particles.push({ x, y, vx: 0, vy: 0, r: radius, color, life, maxLife: life, gravity: 0, kind: 'ring' });
+  }
+
+  private spawnDust(x: number, y: number, count: number, color = 'rgba(214, 200, 170, 0.9)'): void {
+    const room = 200 - this.particles.length;
+    if (room <= 0) return;
+    if (count > room) count = room;
+    for (let i = 0; i < count; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const maxLife = 0.38 + Math.random() * 0.3;
+      this.particles.push({ x: x + dir * Math.random() * 10, y: y - Math.random() * 4, vx: dir * (40 + Math.random() * 90), vy: -(18 + Math.random() * 40), r: 5 + Math.random() * 5, color, life: maxLife, maxLife, gravity: -14, kind: 'dust' });
+    }
+  }
+
+  /** Brief full-screen flash. Never more than 3 per second; "reduce flashing" turns it into a faint tint. */
+  private flashScreen(amount: number, color = '#FFFFFF'): void {
+    const now = this.elapsedSec;
+    this.flashTimes = this.flashTimes.filter((t) => now - t < 1);
+    if (this.flashTimes.length >= 3) return;
+    this.flashTimes.push(now);
+    const a = this.save.reduceFlash ? Math.min(0.12, amount * 0.25) : amount;
+    this.screenFlash = Math.max(this.screenFlash, a);
+    this.screenFlashColor = color;
+  }
+
   private spawnParticles(x: number, y: number, color: string, count: number, speed: number): void {
-    // Perf cap: never keep more than ~160 live particles (pour phase can spawn hundreds)
-    const room = 160 - this.particles.length;
+    // Perf cap: never keep more than ~200 live particles (pour phase can spawn hundreds)
+    const room = 200 - this.particles.length;
     if (room <= 0) return;
     if (count > room) count = room;
     for (let i = 0; i < count; i++) {
@@ -4545,7 +5172,7 @@ export class OriginalCupEngine {
   private maybeRollWaveEvent(): void {
     this.pendingEvent = null;
     // Not before the first wave, not right before the boss
-    if (this.stage < 2 || this.stage >= STAGES_PER_CHAPTER - 1 || Math.random() > 0.3) return;
+    if (this.gameMode === 'arena' || this.stage < 2 || (this.gameMode === 'chapters' && this.stage >= STAGES_PER_CHAPTER - 1) || Math.random() > 0.3) return;
     const r = Math.random();
     const kind: WaveEventKind = r < 0.42 ? 'chest' : r < 0.7 ? 'trap' : 'merchant';
     const ev: WaveEvent =
@@ -4691,6 +5318,12 @@ export class OriginalCupEngine {
       pixelFx.spawn('heal', this.heroX, GROUND_Y + 4, { scale: 0.72, speed: 1.5 });
     }
     if (sk.superOnKill > 0) this.addSuperEnergy(sk.superOnKill);
+    if (sk.contagion > 0 && enemy.st && enemy.st.poison > 0) {
+      for (const o of this.enemies) {
+        if (o === enemy || o.dead) continue;
+        st(o).poison = Math.min(30, st(o).poison + Math.max(1, Math.round(enemy.st.poison * sk.contagion)));
+      }
+    }
     if (sk.contagion > 0 && enemy.burning > 0) {
       for (const o of this.enemies) {
         if (o === enemy || o.dead) continue;
@@ -4758,7 +5391,12 @@ export class OriginalCupEngine {
     }
   }
 
+  private lastSkin = '';
   private render(): void {
+    if (this.lastSkin !== (this.save.ballSkin ?? 'classic')) {
+      this.lastSkin = this.save.ballSkin ?? 'classic';
+      setBallSkin(this.lastSkin);
+    }
     const layout = POUR_LAYOUTS[this.pourLayoutIdx];
     this.renderer.render({
       petId: this.save.activePet ?? null,
@@ -4774,6 +5412,7 @@ export class OriginalCupEngine {
       signpostLabel: this.signpostLabel,
       walkElapsed: this.walkElapsed,
       heroId: this.save.selectedHero,
+      heroAscension: this.save.ascension?.[this.save.selectedHero] ?? 0,
       heroX: this.heroX,
       heroHp: this.heroHp,
       heroMaxHp: this.heroMaxHp,
@@ -4827,6 +5466,10 @@ export class OriginalCupEngine {
       shakeX: this.shakeX,
       shakeY: this.shakeY,
       time: this.elapsedSec,
+      screenFlash: this.screenFlash,
+      waveKind: this.waveKind,
+      gameMode: this.gameMode,
+      screenFlashColor: this.screenFlashColor,
       parryCue: this.parryCue,
       parryArmed: this.elapsedSec - this.parryTapAt <= 0.32,
     });
@@ -4843,7 +5486,9 @@ export class OriginalCupEngine {
       chapter: this.save.chapter,
       bestChapter: this.save.bestChapter,
       stage: this.stage,
-      maxStages: STAGES_PER_CHAPTER,
+      maxStages: this.gameMode === 'chapters' ? STAGES_PER_CHAPTER : modeMaxStages(this.gameMode),
+      gameMode: this.gameMode,
+      waveKind: this.waveKind,
       gold: this.save.gold,
       gems: this.save.gems,
       heroId: this.save.selectedHero,
@@ -4862,7 +5507,7 @@ export class OriginalCupEngine {
       pourLayoutNameTr: layout.nameTr,
       pourLayoutNameEn: layout.nameEn,
       shopOffers: this.shopOffers,
-      rerollCost: this.rerollCost,
+      rerollCost: this.freeRerolls > 0 ? 0 : this.rerollCost,
       getAllOffered: this.shopGetAllOffered,
       speedMultiplier: this.speedMultiplier,
       combatTurn: this.turn,
