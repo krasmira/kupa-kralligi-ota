@@ -302,6 +302,14 @@
             <div class="play-world-tint" id="lobbyArenaTint" hidden aria-hidden="true"></div>
 
             <div class="play-top-stack">
+              <!-- CLAN BAR (same style as the Kupa Bileti bar) -->
+              <button type="button" class="cup-pass-bar clan-bar" id="clanBarBtn" aria-label="Klan">
+                <span class="cup-pass-badge clan-badge" id="clanBarBadge">Klan</span>
+                <span class="clan-bar-crest" id="clanBarCrest" aria-hidden="true"></span>
+                <span class="clan-bar-txt" id="clanBarText">Bir klana katıl!</span>
+                <span class="clan-bar-pts" id="clanBarPts">🏆 0</span>
+              </button>
+
               <!-- CUP PASS / BATTLE PASS BAR (1:1 Cup Heroes Lavender Ribbon!) -->
               <button type="button" class="cup-pass-bar" id="battlePassBtn" aria-label="Kupa Bileti">
                 <span class="cup-pass-badge">Kupa Bileti</span>
@@ -349,10 +357,6 @@
               <button type="button" class="side-rail-btn rail--pets" id="petsBtn" aria-label="Evcil Dostlar">
                 <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><radialGradient id="rlPaw" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#ffe2c2"/><stop offset="0.6" stop-color="#f6a35c"/><stop offset="1" stop-color="#c2621f"/></radialGradient><radialGradient id="rlPad" cx="0.4" cy="0.35" r="0.8"><stop offset="0" stop-color="#ffd1e3"/><stop offset="1" stop-color="#ec4899"/></radialGradient></defs><path d="M24 22c6.5 0 13 6.6 13 12.6 0 4.6-3.6 7.4-7.8 7.4-2.4 0-3.6-1.2-5.2-1.2s-2.8 1.2-5.2 1.2c-4.2 0-7.8-2.8-7.8-7.4C11 28.6 17.5 22 24 22z" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><path d="M24 28c3.4 0 6.6 3.4 6.6 6.4 0 2.2-1.7 3.4-3.6 3.4-1.2 0-1.9-.7-3-.7s-1.8.7-3 .7c-1.9 0-3.6-1.2-3.6-3.4 0-3 3.2-6.4 6.6-6.4z" fill="url(#rlPad)"/><ellipse cx="9.5" cy="20" rx="4.6" ry="5.8" transform="rotate(-24 9.5 20)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="18" cy="11" rx="4.8" ry="6.2" transform="rotate(-8 18 11)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="30" cy="11" rx="4.8" ry="6.2" transform="rotate(8 30 11)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="38.5" cy="20" rx="4.6" ry="5.8" transform="rotate(24 38.5 20)" fill="url(#rlPaw)" stroke="#0f1618" stroke-width="2.6" stroke-linejoin="round"/><ellipse cx="18" cy="11.5" rx="2" ry="2.8" transform="rotate(-8 18 11.5)" fill="url(#rlPad)"/><ellipse cx="30" cy="11.5" rx="2" ry="2.8" transform="rotate(8 30 11.5)" fill="url(#rlPad)"/><ellipse cx="9.8" cy="20.4" rx="1.9" ry="2.6" transform="rotate(-24 9.8 20.4)" fill="url(#rlPad)"/><ellipse cx="38.2" cy="20.4" rx="1.9" ry="2.6" transform="rotate(24 38.2 20.4)" fill="url(#rlPad)"/></svg>
                 <span class="side-rail-lbl" id="petsLbl">Petler</span>
-              </button>
-              <button type="button" class="side-rail-btn rail--clan" id="clanBtn" aria-label="Klan">
-                <svg class="rail-svg" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="rlCl1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c4b5fd"/><stop offset="1" stop-color="#6d28d9"/></linearGradient><linearGradient id="rlCl2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#f59e0b"/></linearGradient></defs><path d="M24 4l16 6v12c0 10-7 17.5-16 21.5C15 39.5 8 32 8 22V10z" fill="url(#rlCl1)" stroke="#0f1618" stroke-width="2.8" stroke-linejoin="round"/><path d="M15 31l18-18M33 31L15 13" stroke="#0f1618" stroke-width="6" stroke-linecap="round"/><path d="M15 31l18-18M33 31L15 13" stroke="url(#rlCl2)" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="22" r="4.2" fill="#fde68a" stroke="#0f1618" stroke-width="2.4"/><path d="M14 9.5l10-3.7 10 3.7" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-linecap="round"/></svg>
-                <span class="side-rail-lbl" id="clanLbl">Klan</span>
               </button>
             </div>
 
@@ -991,6 +995,20 @@
           <div class="setting-row">
             <span class="setting-label" id="soundLabel">Ses Efektleri</span>
             <button type="button" class="toggle-btn" id="soundToggleBtn" aria-pressed="true">Açık</button>
+          </div>
+          <div class="setting-row setting-row--vol">
+            <span class="setting-label" id="sfxVolLabel">Efekt Sesi</span>
+            <div class="vol-ctl">
+              <input type="range" class="vol-range" id="sfxVolRange" min="0" max="100" step="5" value="80" aria-labelledby="sfxVolLabel" />
+              <span class="vol-val" id="sfxVolVal">%80</span>
+            </div>
+          </div>
+          <div class="setting-row setting-row--vol">
+            <span class="setting-label" id="musicVolLabel">Müzik</span>
+            <div class="vol-ctl">
+              <input type="range" class="vol-range vol-range--music" id="musicVolRange" min="0" max="100" step="5" value="60" aria-labelledby="musicVolLabel" />
+              <span class="vol-val" id="musicVolVal">%60</span>
+            </div>
           </div>
           <div class="setting-row">
             <span class="setting-label" id="hapticsLabel">Titreşim</span>

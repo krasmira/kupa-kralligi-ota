@@ -6,8 +6,26 @@ class CupAudioEngine {
   private lastMulAt = 0;
   private mulPitchStep = 0;
 
+  private master: GainNode | null = null;
+  private volume = 0.8;
+
   setEnabled(v: boolean): void {
     this.enabled = v;
+  }
+
+  /** Sound-effects volume 0..1 (settings slider). */
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master) this.master.gain.value = this.volume;
+  }
+
+  private out(ctx: AudioContext): AudioNode {
+    if (!this.master) {
+      this.master = ctx.createGain();
+      this.master.gain.value = this.volume;
+      this.master.connect(ctx.destination);
+    }
+    return this.master;
   }
 
   isEnabled(): boolean {
@@ -49,7 +67,7 @@ class CupAudioEngine {
     g.gain.setValueAtTime(0.04, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.out(ctx));
     osc.start(now);
     osc.stop(now + 0.05);
   }
@@ -73,7 +91,7 @@ class CupAudioEngine {
     g.gain.setValueAtTime(0.11, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.out(ctx));
     osc.start(now);
     osc.stop(now + 0.12);
   }
@@ -90,7 +108,7 @@ class CupAudioEngine {
     g.gain.setValueAtTime(0.05, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.out(ctx));
     osc.start(now);
     osc.stop(now + 0.065);
   }
@@ -107,7 +125,7 @@ class CupAudioEngine {
     g.gain.setValueAtTime(0.07, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
     osc.connect(g);
-    g.connect(ctx.destination);
+    g.connect(this.out(ctx));
     osc.start(now);
     osc.stop(now + 0.075);
   }
@@ -125,7 +143,7 @@ class CupAudioEngine {
       g.gain.setValueAtTime(0.12, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.out(ctx));
       osc.start(t);
       osc.stop(t + 0.2);
     });
@@ -144,7 +162,7 @@ class CupAudioEngine {
       g.gain.setValueAtTime(0.14, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.34);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(this.out(ctx));
       osc.start(t);
       osc.stop(t + 0.36);
     });

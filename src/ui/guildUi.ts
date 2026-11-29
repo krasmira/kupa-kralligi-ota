@@ -122,7 +122,7 @@ async function run(fn: () => Promise<void>): Promise<void> {
 }
 
 /** Game-style heraldic shield with a vector icon in the middle. */
-function crestHtml(i: number, cls = 'gd-mini-crest'): string {
+export function crestHtml(i: number, cls = 'gd-mini-crest'): string {
   const e = EMBLEMS[((i % EMBLEMS.length) + EMBLEMS.length) % EMBLEMS.length];
   const gid = `gdg${Math.random().toString(36).slice(2, 8)}`;
   return `<div class="${cls}"><svg class="gd-shield" viewBox="0 0 84 92" aria-hidden="true"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${e.c1}"/><stop offset="1" stop-color="${e.c2}"/></linearGradient></defs>
@@ -256,6 +256,9 @@ async function loadHome(): Promise<void> {
   cachedGuild = g;
   s.guildName = g.name;
   s.guildTag = g.tag;
+  s.guildEmblem = g.emblem;
+  D.engine.commitSave();
+  refreshClanBar();
   await updateMyMember(g.id, myProfile()).catch(() => undefined);
   cachedMembers = await listMembers(g.id);
 }
@@ -294,6 +297,7 @@ function onClick(ev: Event): void {
     const gid = el.dataset.join;
     void run(async () => {
       const g = await joinGuild(gid, myProfile());
+      s.guildEmblem = g.emblem;
       s.guildId = g.id;
       s.guildName = g.name;
       s.guildTag = g.tag;
@@ -357,6 +361,7 @@ function onClick(ev: Event): void {
       const tag = cleanGuildTag((document.getElementById('gTag') as HTMLInputElement).value);
       void run(async () => {
         const g = await createGuild(name, tag, pickedEmblem, myProfile());
+        s.guildEmblem = g.emblem;
         s.guildId = g.id;
         s.guildName = g.name;
         s.guildTag = g.tag;
@@ -375,6 +380,7 @@ function onClick(ev: Event): void {
         s.guildName = null;
         s.guildTag = null;
         D.engine.commitSave();
+        refreshClanBar();
         cachedGuild = null;
         cachedMembers = [];
         view = 'browse';
@@ -702,4 +708,26 @@ export function initGuildUi(deps: GuildUiDeps): void {
   });
   duelDlg.addEventListener('cancel', (e) => e.preventDefault());
   document.getElementById('clanBtn')?.addEventListener('click', openGuild);
+  document.getElementById('clanBarBtn')?.addEventListener('click', openGuild);
+  refreshClanBar();
+}
+
+/** Lobby clan bar: "Klanınız: …" or an invite to join. */
+export function refreshClanBar(): void {
+  if (!D) return;
+  const s = D.engine.getSave();
+  const txt = document.getElementById('clanBarText');
+  const pts = document.getElementById('clanBarPts');
+  const crest = document.getElementById('clanBarCrest');
+  const badge = document.getElementById('clanBarBadge');
+  if (!txt || !pts || !crest) return;
+  if (badge) badge.textContent = t('Klan', 'Clan');
+  if (s.guildId) {
+    txt.textContent = `${t('Klanınız', 'Your clan')}: ${s.guildName ?? ''}${s.guildTag ? ` [${s.guildTag}]` : ''}`;
+    crest.innerHTML = crestHtml(s.guildEmblem ?? 0);
+  } else {
+    txt.textContent = t('Bir klana katıl ya da kur!', 'Join or found a clan!');
+    crest.innerHTML = crestHtml(2);
+  }
+  pts.textContent = `🏆 ${s.duelPoints ?? 0}`;
 }

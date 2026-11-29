@@ -1,5 +1,6 @@
 import { getCloudUser, isCloudConfigured, isFreshSave, pullCloudSave, pushCloudSave, restoreSession, signIn, signOutCloud } from './game/cloud';
-import { initGuildUi } from './ui/guildUi';
+import { initGuildUi, refreshClanBar } from './ui/guildUi';
+import { audio as sfxAudio } from './game/audio';
 import { playChestOpening } from './ui/chestOpen';
 import { music } from './game/music';
 import { getSeasonBiome as musicSeasonOf } from './game/data';
@@ -4308,3 +4309,46 @@ window.setInterval(() => {
   music.setEnabled(save.soundEnabled !== false);
   music.playFor(appMode === 'battle', musicSeasonOf(appMode === 'battle' ? musicChapter : save.chapter).season);
 }, 400);
+
+// ───────────────────────── Settings: SFX & music volume sliders ─────────────────────────
+(() => {
+  const sfx = document.getElementById('sfxVolRange') as HTMLInputElement | null;
+  const mus = document.getElementById('musicVolRange') as HTMLInputElement | null;
+  const sfxVal = document.getElementById('sfxVolVal');
+  const musVal = document.getElementById('musicVolVal');
+  if (!sfx || !mus) return;
+  const apply = () => {
+    const save = engine.getSave();
+    const sv = save.sfxVolume ?? 0.8;
+    const mv = save.musicVolume ?? 0.6;
+    sfxAudio.setVolume(sv);
+    music.setVolume(mv);
+    sfx.value = String(Math.round(sv * 100));
+    mus.value = String(Math.round(mv * 100));
+    sfx.style.setProperty('--p', `${sfx.value}%`);
+    mus.style.setProperty('--p', `${mus.value}%`);
+    if (sfxVal) sfxVal.textContent = `%${sfx.value}`;
+    if (musVal) musVal.textContent = `%${mus.value}`;
+    const tr = save.lang !== 'en';
+    const l1 = document.getElementById('sfxVolLabel');
+    const l2 = document.getElementById('musicVolLabel');
+    if (l1) l1.textContent = tr ? 'Efekt Sesi' : 'Sound FX';
+    if (l2) l2.textContent = tr ? 'Müzik' : 'Music';
+  };
+  const onInput = (which: 'sfx' | 'music') => () => {
+    const save = engine.getSave();
+    if (which === 'sfx') {
+      save.sfxVolume = Number(sfx.value) / 100;
+    } else save.musicVolume = Number(mus.value) / 100;
+    apply();
+  };
+  sfx.addEventListener('input', onInput('sfx'));
+  mus.addEventListener('input', onInput('music'));
+  sfx.addEventListener('change', () => {
+    engine.commitSave();
+    sfxAudio.playBuyCard();
+  });
+  mus.addEventListener('change', () => engine.commitSave());
+  apply();
+})();
+window.setInterval(refreshClanBar, 2000);

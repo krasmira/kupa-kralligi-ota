@@ -102,6 +102,7 @@ export interface SaveData {
   guildId?: string | null;
   guildName?: string | null;
   guildTag?: string | null;
+  guildEmblem?: number;
   duelPoints?: number;
   duelDay?: string;
   duelsToday?: number;
@@ -149,6 +150,9 @@ export interface SaveData {
   chaptersCleared?: number;
   lang: Lang;
   soundEnabled: boolean;
+  /** 0..1 sliders in settings */
+  sfxVolume?: number;
+  musicVolume?: number;
   hapticsEnabled: boolean;
 }
 

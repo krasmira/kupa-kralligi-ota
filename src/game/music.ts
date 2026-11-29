@@ -51,7 +51,7 @@ class MusicPlayer {
     if (!AC) return null;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = VOLUME;
+    this.master.gain.value = VOLUME * this.volume * 1.6;
     this.master.connect(this.ctx.destination);
     return this.ctx;
   }
@@ -69,6 +69,13 @@ class MusicPlayer {
       this.buffers.set(id, p);
     }
     return p;
+  }
+
+  private volume = 0.6;
+  /** Music volume 0..1 (settings slider). */
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.master) this.master.gain.value = VOLUME * this.volume * 1.6;
   }
 
   setEnabled(v: boolean): void {
