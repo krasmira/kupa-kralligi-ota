@@ -217,6 +217,24 @@ const strikeBtn = $<HTMLButtonElement>('strikeBtn');
 const strikeBtnLabel = $('strikeBtnLabel');
 const autoBattleBtn = $<HTMLButtonElement>('autoBattleBtn');
 const superBtn = $('superBtn') as HTMLButtonElement;
+const combatPad = $('combatPad');
+const padAtk = $<HTMLButtonElement>('padAtk');
+const padDef = $<HTMLButtonElement>('padDef');
+const padAtkLbl = $('padAtkLbl');
+const padDefLbl = $('padDefLbl');
+const padAtkRing = document.getElementById('padAtkRing') as unknown as SVGCircleElement;
+const padDefRing = document.getElementById('padDefRing') as unknown as SVGCircleElement;
+// SÜPER + OTO live in the middle of the combat pad now
+$('padMid').append(superBtn, autoBattleBtn);
+// pointerdown (not click) so the timing feels instant
+padAtk.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  engine.triggerPlayerStrike();
+});
+padDef.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (engine.isParryWindow()) engine.tryParry();
+});
 const superFill = $('superFill');
 const superLbl = $('superLbl');
 superBtn.addEventListener('click', () => {
@@ -2146,9 +2164,21 @@ function syncHud(hud: HudSnapshot): void {
     }
   }
 
-  // Active Combat Strike Bar (VUR! + Timing Crit Bar + OTO toggle)
+  // Combat pad: SAVUN on the hero's side, VUR on the enemy's side (old bottom bar stays hidden)
   const showStrikeBar = hud.phase === 'combat' && !deckDrawerOpen;
-  combatStrikeBar.hidden = !showStrikeBar;
+  combatStrikeBar.hidden = true;
+  combatPad.hidden = !showStrikeBar;
+  if (showStrikeBar) {
+    const isTr = hud.lang === 'tr';
+    const atkOn = hud.waitingForStrike;
+    const defOn = !hud.autoBattle && hud.combatTurn === 'enemy';
+    padAtk.classList.toggle('is-on', atkOn);
+    padDef.classList.toggle('is-on', defOn);
+    combatPad.classList.toggle('is-auto', hud.autoBattle);
+    setTextIfChanged(padAtkLbl, hud.autoBattle ? (isTr ? 'OTO' : 'AUTO') : atkOn ? (isTr ? 'VUR!' : 'STRIKE!') : isTr ? 'BEKLE' : 'WAIT');
+    setTextIfChanged(padDefLbl, hud.autoBattle ? (isTr ? 'OTO' : 'AUTO') : isTr ? 'SAVUN' : 'BLOCK');
+    ensurePadLoop();
+  }
   if (showStrikeBar) {
     const isTr = hud.lang === 'tr';
     const ready = hud.waitingForStrike;
@@ -2912,6 +2942,35 @@ nextWaveBtn.addEventListener('click', () => engine.advanceAfterShop());
 speedBtn.addEventListener('click', () => engine.toggleSpeed());
 
 let strikeCursorRaf: number | null = null;
+let padRaf = 0;
+/** Rings around VUR / SAVUN: the white ring shrinks onto the gold (perfect) and green (good) bands. */
+function ensurePadLoop(): void {
+  if (padRaf) return;
+  const R = 36.4; // button core radius in svg units (gold band = R..1.18R, green = 1.18R..1.45R, ring max = 1.9R)
+  const tick = (): void => {
+    if (combatPad.hidden) {
+      padRaf = 0;
+      return;
+    }
+    if (engine.isWaitingForStrike()) {
+      const dist = Math.abs(engine.getStrikeBarPos() - 0.5);
+      padAtkRing.setAttribute('r', (R * (1 + dist * 1.8)).toFixed(1));
+      padAtkRing.classList.toggle('is-perfect', dist <= 0.1);
+      padAtkRing.classList.toggle('is-good', dist > 0.1 && dist <= 0.25);
+      padAtkRing.style.opacity = '1';
+    } else padAtkRing.style.opacity = '0';
+    const cue = engine.getParryCue();
+    if (cue !== null && engine.isParryWindow()) {
+      padDefRing.setAttribute('r', (R * (1 + cue * 0.9)).toFixed(1));
+      padDefRing.classList.toggle('is-perfect', cue <= 0.2);
+      padDefRing.classList.toggle('is-good', cue > 0.2 && cue <= 0.5);
+      padDefRing.style.opacity = '1';
+    } else padDefRing.style.opacity = '0';
+    padRaf = requestAnimationFrame(tick);
+  };
+  padRaf = requestAnimationFrame(tick);
+}
+
 function ensureStrikeCursorLoop(): void {
   if (strikeCursorRaf !== null) return;
   // Move the cursor with a compositor-only transform (no per-frame layout from `left`).
@@ -4487,8 +4546,8 @@ interface TutStep {
 }
 const TUT: Record<string, TutStep> = {
   walk: { id: 'walk', tr: 'Hoş geldin kahraman! Prenses Alana kaçırıldı. Kahramanın kendiliğinden ilerler; düşmanla karşılaşınca sıra tabanlı savaş başlar.', en: 'Welcome, hero! Princess Alana has been kidnapped. Your hero walks on their own; meeting foes starts a turn-based fight.' },
-  strike: { id: 'strike', target: '#combatStrikeBar', tr: 'Senin sıran! Çubuk ortadaki yeşil bölgeye gelince VUR’a bas. Tam ortası MÜKEMMEL: ×1.5 kritik!', en: 'Your turn! Tap STRIKE when the bar is in the green middle. Dead centre is PERFECT: ×1.5 crit!', waitFor: () => !engine.isWaitingForStrike() },
-  parry: { id: 'parry', target: '#combatStrikeBar', tr: 'Düşman saldırıyor! Üstünde “!” çıkar ve kahramanının etrafında halka daralır. Halka sarı bölgeye girince (ŞİMDİ!) dokun = SAVUŞTUR. Beyaz bölgede dokunursan MÜKEMMEL: hiç hasar almazsın!', en: 'An enemy is attacking! A “!” appears and a ring closes on your hero. Tap when it enters the yellow zone (NOW!) to PARRY. In the white zone it’s PERFECT: no damage at all!' },
+  strike: { id: 'strike', target: '#padAtk', tr: 'Senin sıran! Sağdaki VUR düğmesinin etrafındaki beyaz halka küçülüp büyür. Halka yeşile girince VUR’a bas; altın halkaya oturunca MÜKEMMEL: ×1.5 kritik!', en: 'Your turn! The white ring around STRIKE (right) grows and shrinks. Tap when it is on green; on the gold ring it’s PERFECT: ×1.5 crit!', waitFor: () => !engine.isWaitingForStrike() },
+  parry: { id: 'parry', target: '#padDef', tr: 'Düşman saldırıyor! Soldaki SAVUN düğmesinin halkası daralır. Halka yeşile girince SAVUN’a bas = hasarın çoğunu engelle. Altın halkada MÜKEMMEL: hiç hasar almazsın!', en: 'An enemy is attacking! The ring around BLOCK (left) closes in. Tap when it reaches green to block most damage. On the gold ring it’s PERFECT: no damage at all!' },
   shop: { id: 'shop', target: '#shopCardsList', tr: 'Dalga bitti! Kazandığın toplarla kart al. Kartlar bu koşu boyunca kahramanını güçlendirir. Hazır olunca GEÇ’e bas.', en: 'Wave cleared! Spend your balls on cards. Cards power up your hero for this run. Press NEXT when ready.' },
   speed: { id: 'speed', target: '#speedBtn', tr: 'İpucu: Buradan oyunu x2 / x3 hızlandırabilirsin. OTO butonu savaşı senin yerine oynar (ama savuşturma yapamaz).', en: 'Tip: speed the game up to x2 / x3 here. AUTO plays for you (but it can’t parry).' },
   done: { id: 'done', tr: 'Eğitim tamam! Bölümü bitir; lobide ekipman, kahraman ve sandıklarla güçlenmeyi unutma. Bol şans!', en: 'Training complete! Finish the chapter, then power up with gear, heroes and chests in the lobby. Good luck!' },
@@ -4728,30 +4787,97 @@ if (FEATURE_CLANS) initGuildUi({
   isTr: () => engine.getSave().lang !== 'en',
 });
 
-// ───────────────────────── iPhone/iPad: "Ana Ekrana Ekle" hint (full screen) ─────────────────────────
+// ───────────────────────── iPhone home-screen app: use the whole screen ─────────────────────────
+// iOS standalone + black-translucent status bar reports 100vh/100dvh WITHOUT the status bar,
+// leaving an empty strip at the bottom. Size the game to the real screen instead.
 (() => {
   const ua = navigator.userAgent;
   const isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
+  if (!isIos || !standalone) return;
+  const root = document.documentElement;
+  root.classList.add('is-ios-app');
+  const fit = (): void => {
+    const portrait = window.innerHeight >= window.innerWidth;
+    const full = portrait ? Math.max(screen.height, screen.width) : Math.min(screen.height, screen.width);
+    root.style.setProperty('--app-h', `${Math.max(window.innerHeight, full)}px`);
+  };
+  fit();
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', () => window.setTimeout(fit, 300));
+})();
+
+// ───────────────────────── Full screen everywhere ─────────────────────────
+// Android / desktop browsers: the Fullscreen API works after any tap, so every tap re-enters full screen.
+// iPhone (Safari AND Chrome) has no Fullscreen API for pages — the only way is "Add to Home Screen",
+// which opens the game as its own full-screen app. We show a step-by-step card for that.
+(() => {
+  const ua = navigator.userAgent;
+  const isIos = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isIosChrome = isIos && /CriOS/.test(ua);
   const standalone =
-    (navigator as unknown as { standalone?: boolean }).standalone === true || window.matchMedia?.('(display-mode: standalone)').matches;
-  if (!isIos || standalone) return;
+    (navigator as unknown as { standalone?: boolean }).standalone === true ||
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    window.matchMedia?.('(display-mode: fullscreen)').matches;
+  const isNativeApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+  if (standalone || isNativeApp) return;
+
+  const tr = () => engine.getSave().lang !== 'en';
+
+  if (!isIos) {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    const canFs = typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function';
+    if (!canFs) return;
+    const goFs = (): void => {
+      const d = document as Document & { webkitFullscreenElement?: Element };
+      if (d.fullscreenElement || d.webkitFullscreenElement) return;
+      try {
+        const p = el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : (el.webkitRequestFullscreen?.(), undefined);
+        void p?.then(() => {
+          const so = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+          void so?.lock?.('portrait').catch(() => undefined);
+        }).catch(() => undefined);
+      } catch {
+        /* not allowed right now */
+      }
+    };
+    // Only real touch/mouse taps count as a user gesture for the Fullscreen API
+    window.addEventListener('pointerup', goFs, { passive: true });
+    window.addEventListener('touchend', goFs, { passive: true });
+    return;
+  }
+
+  // iPhone / iPad: "Add to Home Screen" guide (Safari: share button at the bottom, Chrome: at the top right)
   try {
-    if (localStorage.getItem('kk_a2hs_hide') === '1') return;
+    const hideUntil = Number(localStorage.getItem('kk_a2hs_until') || '0');
+    if (Date.now() < hideUntil) return;
   } catch {
     /* ignore */
   }
-  const bar = document.createElement('div');
-  bar.className = 'a2hs-hint';
-  bar.innerHTML = `<img src="./icon-512.png" alt="" /><div><b>Tam ekran oyna!</b><span>Alttaki <i class="a2hs-share"></i> Paylaş → <b>Ana Ekrana Ekle</b></span></div><button type="button" aria-label="Kapat">✕</button>`;
-  bar.querySelector('button')?.addEventListener('click', () => {
-    bar.remove();
-    try {
-      localStorage.setItem('kk_a2hs_hide', '1');
-    } catch {
-      /* ignore */
-    }
-  });
-  window.setTimeout(() => document.body.appendChild(bar), 3500);
+  const show = (): void => {
+    if (document.querySelector('.a2hs-hint')) return;
+    const t = tr();
+    const where = isIosChrome
+      ? t ? 'Sağ üstteki <i class="a2hs-share"></i> <b>Paylaş</b> düğmesine dokun' : 'Tap the <i class="a2hs-share"></i> <b>Share</b> button at the top right'
+      : t ? 'Alttaki <i class="a2hs-share"></i> <b>Paylaş</b> düğmesine dokun' : 'Tap the <i class="a2hs-share"></i> <b>Share</b> button below';
+    const bar = document.createElement('div');
+    bar.className = `a2hs-hint${isIosChrome ? ' a2hs-hint--top' : ''}`;
+    bar.innerHTML = `<img src="./icon-512.png" alt="" /><div><b>${t ? 'Tam ekran oyna!' : 'Play full screen!'}</b>
+      <span>1. ${where}</span>
+      <span>2. ${t ? '<b>Ana Ekrana Ekle</b>’yi seç (görmüyorsan listeyi aşağı kaydır)' : 'Choose <b>Add to Home Screen</b> (scroll the list if needed)'}</span>
+      <span>3. ${t ? 'Ana ekrandaki <b>Kupa Krallığı</b> simgesinden aç' : 'Open <b>Kupa Krallığı</b> from your home screen'}</span></div><button type="button" aria-label="Kapat">✕</button>`;
+    bar.querySelector('button')?.addEventListener('click', () => {
+      bar.remove();
+      try {
+        localStorage.setItem('kk_a2hs_until', String(Date.now() + 2 * 864e5)); // ask again in 2 days
+      } catch {
+        /* ignore */
+      }
+    });
+    document.body.appendChild(bar);
+  };
+  window.setTimeout(show, 3500);
+  (window as unknown as { kkShowA2hs?: () => void }).kkShowA2hs = show;
 })();
 
 // ───────────────────────── Wide screens (tablet / computer): fill the screen height, no phone frame ─────────────────────────

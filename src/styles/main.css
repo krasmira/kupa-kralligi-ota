@@ -15676,3 +15676,42 @@ html.is-tablet .co-dialog .co-stage { /* tablets: keep it centered, sized like a
 .wb-top li.is-me { background: rgba(250, 204, 21, .2); }
 .wb-top li b { color: #fde047; }
 .wb-top .wb-empty { justify-content: center; color: #a8a29e; font-weight: 600; }
+.a2hs-hint span { font: 700 .74rem/1.35 var(--font-body); }
+.a2hs-hint--top { inset-block-end: auto; inset-block-start: calc(env(safe-area-inset-top) + 10px); }
+.a2hs-hint--top::after { content: ''; position: absolute; inset-block-start: -9px; inset-inline-end: 34px; border: 9px solid transparent; border-block-start: 0; border-block-end-color: #2f8fe6; }
+
+/* ==========================================================================
+   COMBAT PAD — SAVUN (left, hero side) · SÜPER/OTO (middle) · VUR (right, enemy side)
+   ========================================================================== */
+.combat-pad { position: absolute; z-index: 16; inset-inline: 6px; inset-block-end: 112px; display: flex; align-items: center; justify-content: space-between;
+  pointer-events: none; }
+.combat-pad[hidden] { display: none !important; }
+.pad-btn { pointer-events: auto; position: relative; inline-size: 132px; block-size: 132px; flex: 0 0 auto; padding: 0; border: 0; background: none;
+  display: grid; place-items: center; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.pad-btn:active { scale: 1 !important; filter: none !important; }
+.pad-rings { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; pointer-events: none; }
+.pad-zone-good { fill: none; stroke: rgba(74, 222, 128, .55); stroke-width: 9.8; }
+.pad-zone-perfect { fill: none; stroke: rgba(250, 204, 21, .85); stroke-width: 6.6; }
+.pad-ring { fill: none; stroke: #fff; stroke-width: 4; filter: drop-shadow(0 0 3px rgba(0,0,0,.6)); transition: opacity .12s; }
+.pad-ring.is-good { stroke: #bbf7d0; }
+.pad-ring.is-perfect { stroke: #fef08a; stroke-width: 5; }
+.pad-core { position: relative; inline-size: 60px; block-size: 60px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  border: 3px solid #141218; color: #fff; box-shadow: 0 4px 0 rgba(0,0,0,.45), inset 0 2px 0 rgba(255,255,255,.35); transition: filter .15s, transform .1s; }
+.pad-core b { font: 400 .78rem/1 var(--font-display); text-shadow: 0 2px 0 rgba(0,0,0,.5); letter-spacing: .02em; }
+.pad-ico { font-style: normal; font-size: 1.15rem; line-height: 1; filter: drop-shadow(0 2px 0 rgba(0,0,0,.4)); }
+.pad-btn--atk .pad-core { background: radial-gradient(circle at 40% 30%, #fdba74, #f97316 55%, #c2410c); }
+.pad-btn--def .pad-core { background: radial-gradient(circle at 40% 30%, #93c5fd, #3b82f6 55%, #1d4ed8); }
+.pad-btn:not(.is-on) .pad-core { filter: grayscale(.75) brightness(.6); }
+.pad-btn:not(.is-on) .pad-zone-good, .pad-btn:not(.is-on) .pad-zone-perfect { opacity: .25; }
+.pad-btn.is-on .pad-core { animation: padPulse .9s ease-in-out infinite; }
+.pad-btn.is-on:active .pad-core { transform: scale(.9); }
+@keyframes padPulse { 50% { box-shadow: 0 4px 0 rgba(0,0,0,.45), 0 0 18px rgba(255,255,255,.55), inset 0 2px 0 rgba(255,255,255,.35); } }
+.pad-mid { pointer-events: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; min-inline-size: 0; }
+.pad-mid .strike-super-btn { inline-size: 64px !important; block-size: 46px !important; min-inline-size: 0 !important; flex: none !important; }
+.pad-mid .strike-auto-btn { inline-size: 64px !important; block-size: 30px !important; min-inline-size: 0 !important; flex: none !important; padding: 0 !important; font-size: .7rem !important; }
+.combat-pad.is-auto .pad-btn .pad-core { filter: grayscale(.6) brightness(.75); animation: none; }
+@media (max-width: 360px) { .pad-btn { inline-size: 118px; block-size: 118px; } }
+
+/* iPhone home-screen app: fill the real screen (see main.ts) */
+html.is-ios-app, html.is-ios-app body { block-size: var(--app-h, 100dvh); min-block-size: var(--app-h, 100dvh); background: #0f172a; }
+html.is-ios-app .game-viewport { block-size: var(--app-h, 100dvh) !important; }

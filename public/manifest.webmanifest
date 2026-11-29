@@ -3,7 +3,7 @@
   "short_name": "Kupa Krallığı",
   "description": "Kupayı dök, çarpan kapılarından topları katla, kahramanını güçlendir ve krallığı fethet!",
   "start_url": "./",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "portrait",
   "background_color": "#0d1a2d",
   "theme_color": "#38bdf8",
@@ -20,5 +20,9 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
+  ],
+  "display_override": [
+    "fullscreen",
+    "standalone"
   ]
 }

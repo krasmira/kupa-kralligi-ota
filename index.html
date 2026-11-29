@@ -632,6 +632,27 @@
             </div>
           </div>
 
+          <!-- Combat pad: SAVUN (left, by the hero) · SÜPER/OTO (middle) · VUR (right, by the enemy) -->
+          <div class="combat-pad" id="combatPad" hidden>
+            <button type="button" class="pad-btn pad-btn--def" id="padDef" aria-label="Savun">
+              <svg class="pad-rings" viewBox="-80 -80 160 160" aria-hidden="true">
+                <circle class="pad-zone-good" r="47.9" />
+                <circle class="pad-zone-perfect" r="39.7" />
+                <circle class="pad-ring" id="padDefRing" r="76" />
+              </svg>
+              <span class="pad-core"><i class="pad-ico">🛡</i><b id="padDefLbl">SAVUN</b></span>
+            </button>
+            <div class="pad-mid" id="padMid"></div>
+            <button type="button" class="pad-btn pad-btn--atk" id="padAtk" aria-label="Vur">
+              <svg class="pad-rings" viewBox="-80 -80 160 160" aria-hidden="true">
+                <circle class="pad-zone-good" r="47.9" />
+                <circle class="pad-zone-perfect" r="39.7" />
+                <circle class="pad-ring" id="padAtkRing" r="76" />
+              </svg>
+              <span class="pad-core"><i class="pad-ico">⚔</i><b id="padAtkLbl">VUR!</b></span>
+            </button>
+          </div>
+
           <!-- Compact Live Combat Stat Bar (shown neatly in the compact footer during walk/combat!) -->
           <div class="battle-stat-strip" id="battleStatStrip" hidden aria-label="Savaş İstatistikleri">
             <div class="bs-hp-row">
