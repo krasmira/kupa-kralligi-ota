@@ -1,5 +1,8 @@
 import { getCloudUser, isCloudConfigured, isFreshSave, pullCloudSave, pushCloudSave, restoreSession, signIn, signOutCloud } from './game/cloud';
 import { initGuildUi } from './ui/guildUi';
+import { playChestOpening } from './ui/chestOpen';
+import { music } from './game/music';
+import { getSeasonBiome as musicSeasonOf } from './game/data';
 import { CHEST_ART, MERCHANT_PX, TRAP_PX } from './ui/eventArt';
 import { onSaveWritten, overwriteLocalSave } from './game/storage';
 import { PETS, drawPet } from './game/pets';
@@ -45,7 +48,7 @@ import {
 import { OriginalCupEngine } from './game/engine';
 import { resetSave } from './game/storage';
 import { formatStorySpeaker, getChapterStory, type StoryBeat } from './game/story';
-import type { EnemyKind, GearSlot, HeroId, HudSnapshot, Lang } from './game/types';
+import type { EnemyKind, GearSlot, HeroId, HudSnapshot, Lang, Rarity } from './game/types';
 import { closeTopLayer, openTopLayer, wireLightDismissDialog } from './ui/dialogs';
 import { getSkillCardArtSvg } from './ui/cardArt';
 import { gearIconSvg, iconSvg, type IconName } from './ui/icons';
@@ -1797,7 +1800,9 @@ function setTextIfChanged(el: HTMLElement, value: string): void {
   if (el.textContent !== value) el.textContent = value;
 }
 
+let musicChapter = 1;
 function syncHud(hud: HudSnapshot): void {
+  musicChapter = hud.chapter;
   lastHud = hud;
   const t = getText(hud.lang);
   syncStaticText(hud.lang);
@@ -2529,30 +2534,42 @@ lobbySettingsBtn.addEventListener('click', () => {
   openTopLayer(settingsDialog);
 });
 
+function showChestOpening(kind: 'silver' | 'gold', res: { slot: GearSlot; rarity: Rarity; cardsAdded: number; bonusGold?: number }): void {
+  const lang = engine.getSave().lang;
+  const tr = lang === 'tr';
+  const slotMeta = GEAR_SLOTS.find((s) => s.slot === res.slot)!;
+  const rarMeta = RARITY_META[res.rarity];
+  refreshLobbyHeaderBadges();
+  void playChestOpening({
+    kind,
+    slot: res.slot,
+    rarity: res.rarity as 'common' | 'rare' | 'epic' | 'legendary',
+    itemName: `${tr ? rarMeta.nameTr : rarMeta.nameEn} ${tr ? slotMeta.nameTr : slotMeta.nameEn}`,
+    rarityName: tr ? rarMeta.nameTr : rarMeta.nameEn,
+    color: rarMeta.color,
+    cardsAdded: res.cardsAdded,
+    bonusGold: res.bonusGold,
+    stars: rarMeta.stars,
+    lang: tr ? 'tr' : 'en',
+  }).then(() => {
+    chestBurst = 1;
+    chestResult.hidden = false;
+    chestResult.style.borderColor = rarMeta.color;
+    chestResult.innerHTML = `${iconSvg(slotMeta.icon, 'g-ico')} <span>${tr ? rarMeta.nameTr : rarMeta.nameEn} ${tr ? slotMeta.nameTr : slotMeta.nameEn} (+${res.cardsAdded} ${tr ? 'Kart' : 'Cards'}${res.bonusGold ? `, +${res.bonusGold}` : ''})</span>${res.bonusGold ? ` ${iconSvg('coin', 'g-ico g-ico--sm')}` : ''}`;
+    refreshLobbyHeaderBadges();
+  });
+}
+
 openSilverChestBtn.addEventListener('click', () => {
   const res = engine.openSilverChest();
   if (!res) return;
-  chestBurst = 1;
-  const lang = engine.getSave().lang;
-  const slotMeta = GEAR_SLOTS.find((s) => s.slot === res.slot)!;
-  const rarMeta = RARITY_META[res.rarity];
-  chestResult.hidden = false;
-  chestResult.style.borderColor = rarMeta.color;
-  chestResult.innerHTML = `${iconSvg(slotMeta.icon, 'g-ico')} <span>${lang === 'tr' ? rarMeta.nameTr : rarMeta.nameEn} ${lang === 'tr' ? slotMeta.nameTr : slotMeta.nameEn} (+${res.cardsAdded} ${lang === 'tr' ? 'Kart' : 'Card'})</span>`;
-  refreshLobbyHeaderBadges();
+  showChestOpening('silver', res);
 });
 
 openChestBtn.addEventListener('click', () => {
   const res = engine.openGearChest();
   if (!res) return;
-  chestBurst = 1;
-  const lang = engine.getSave().lang;
-  const slotMeta = GEAR_SLOTS.find((s) => s.slot === res.slot)!;
-  const rarMeta = RARITY_META[res.rarity];
-  chestResult.hidden = false;
-  chestResult.style.borderColor = rarMeta.color;
-  chestResult.innerHTML = `${iconSvg(slotMeta.icon, 'g-ico')} <span>${lang === 'tr' ? rarMeta.nameTr : rarMeta.nameEn} ${lang === 'tr' ? slotMeta.nameTr : slotMeta.nameEn} (+${res.cardsAdded} ${lang === 'tr' ? 'Kart' : 'Cards'}, +${res.bonusGold})</span> ${iconSvg('coin', 'g-ico g-ico--sm')}`;
-  refreshLobbyHeaderBadges();
+  showChestOpening('gold', res);
 });
 
 // Battle Tap-to-Stop OR Drag-to-Aim & Release-to-Pour on Canvas (Authentic Cup Heroes feel!)
@@ -4207,3 +4224,10 @@ initGuildUi({
   window.addEventListener('resize', fit);
   window.addEventListener('orientationchange', () => window.setTimeout(fit, 250));
 })();
+
+// ───────────────────────── Background music: menu theme + one track per map ─────────────────────────
+window.setInterval(() => {
+  const save = engine.getSave();
+  music.setEnabled(save.soundEnabled !== false);
+  music.playFor(appMode === 'battle', musicSeasonOf(appMode === 'battle' ? musicChapter : save.chapter).season);
+}, 400);
