@@ -1,7 +1,15 @@
 import { createOwnedGearItem, rollGearRune } from './data';
 import type { GearItem, GearSlot, HeroId, OwnedGearItem, QuestId, SaveData, TalentId } from './types';
 
-const SAVE_KEY = 'cup_heroes_orig_save_v2';
+/**
+ * Save "generation". While testing it stays 'test' -> nobody loses progress on updates.
+ * On store launch day change it (e.g. to 'launch1'): every player then starts fresh,
+ * both the on-device save and the cloud save (new Firestore collection).
+ */
+export const SAVE_GENERATION: string = 'test';
+const SAVE_KEY = SAVE_GENERATION === 'test' ? 'cup_heroes_orig_save_v2' : `kupa_save_${SAVE_GENERATION}`;
+/** Firestore collection that holds cloud saves for the current generation. */
+export const CLOUD_SAVE_COLLECTION = SAVE_GENERATION === 'test' ? 'players' : `players_${SAVE_GENERATION}`;
 
 function defaultGear(): Record<GearSlot, GearItem> {
   return {

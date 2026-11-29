@@ -1,3 +1,4 @@
+import { CLOUD_SAVE_COLLECTION } from './storage';
 /**
  * Kupa Krallığı — accounts & cloud save (Firebase Auth + Firestore).
  *
@@ -145,7 +146,7 @@ export async function pullCloudSave(): Promise<CloudSave | null> {
   await ensureInit();
   const u = auth.currentUser;
   if (!u) return null;
-  const snap = await fsMod.getDoc(fsMod.doc(db, 'players', u.uid));
+  const snap = await fsMod.getDoc(fsMod.doc(db, CLOUD_SAVE_COLLECTION, u.uid));
   if (!snap.exists()) return null;
   const d = snap.data();
   try {
@@ -159,7 +160,7 @@ export async function pushCloudSave(save: SaveData): Promise<void> {
   await ensureInit();
   const u = auth.currentUser;
   if (!u) return;
-  await fsMod.setDoc(fsMod.doc(db, 'players', u.uid), {
+  await fsMod.setDoc(fsMod.doc(db, CLOUD_SAVE_COLLECTION, u.uid), {
     save: JSON.stringify(save),
     savedAt: save.lastSavedAt ?? Date.now(),
     playerName: save.playerName ?? '',

@@ -15476,3 +15476,11 @@ html.is-tablet .co-dialog .co-stage { /* tablets: keep it centered, sized like a
   background: radial-gradient(circle at 35% 30%, #fff 0%, #fde68a 45%, #f59e0b 100%); box-shadow: 0 2px 0 #141724; }
 .vol-range::-moz-range-thumb { inline-size: 20px; block-size: 20px; border-radius: 50%; border: 3px solid #141724; background: #fbbf24; }
 .vol-val { min-inline-size: 42px; text-align: end; font: 900 .9rem/1 var(--font-display); color: #fff; text-shadow: 0 2px 0 #141724; }
+
+/* Side rails: same blue 3D tiles + white glyphs as the header buttons */
+.side-rail-btn .rail-tile { display: grid; place-items: center; inline-size: 44px; block-size: 44px; border-radius: 13px;
+  background: linear-gradient(180deg, #5b9bff 0%, #3b74ea 55%, #2f5fd0 100%); border: 2.5px solid #14213d;
+  box-shadow: inset 0 2.5px 0 rgba(255, 255, 255, 0.45), inset 0 -3px 0 rgba(10, 30, 90, 0.35), 0 3px 0 #14213d; transition: transform .1s; }
+.side-rail-btn:active .rail-tile { transform: translateY(2px); box-shadow: inset 0 2.5px 0 rgba(255,255,255,.45), 0 1px 0 #14213d; }
+.side-rail-btn .rail-glyph { inline-size: 28px; block-size: 28px; filter: drop-shadow(0 1.5px 0 rgba(10, 25, 70, 0.55)); }
+.side-rail-btn.rail--cup .rail-tile { background: linear-gradient(180deg, #ffd34d 0%, #f5a400 60%, #d98a00 100%); }

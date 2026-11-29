@@ -4246,7 +4246,9 @@ function showWaveEvent(ev: WaveEvent): void {
 }
 
 // ───────────────────────── Clan (Klan) + clan duels ─────────────────────────
-initGuildUi({
+// Clans are switched off until after launch (code kept for later)
+const FEATURE_CLANS = false;
+if (FEATURE_CLANS) initGuildUi({
   engine,
   drawHero: (cv, id, sc, ph) => drawHeroOnCanvas(cv, id, sc, ph),
   drawBackdrop: (ctx, w, h, id, ch) => {
@@ -4351,4 +4353,4 @@ window.setInterval(() => {
   mus.addEventListener('change', () => engine.commitSave());
   apply();
 })();
-window.setInterval(refreshClanBar, 2000);
+if (FEATURE_CLANS) window.setInterval(refreshClanBar, 2000);
