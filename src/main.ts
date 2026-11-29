@@ -1,6 +1,7 @@
 import { getCloudUser, isCloudConfigured, isFreshSave, pullCloudSave, pushCloudSave, restoreSession, signIn, signOutCloud } from './game/cloud';
 import { initGuildUi, refreshClanBar } from './ui/guildUi';
 import { audio as sfxAudio } from './game/audio';
+import { haptics as evHaptics } from './game/haptics';
 import { playChestOpening } from './ui/chestOpen';
 import { music } from './game/music';
 import { getSeasonBiome as musicSeasonOf } from './game/data';
@@ -4209,6 +4210,7 @@ function showWaveEvent(ev: WaveEvent): void {
   $('eventTitle').textContent = (tr ? ev.titleTr : ev.titleEn).toLocaleUpperCase(tr ? 'tr-TR' : 'en-US');
   $('eventDesc').textContent = tr ? ev.descTr : ev.descEn;
   $('evHero').className = `pf-hero ev-hero ev-hero--${ev.kind}`;
+  $('eventIco').classList.remove('is-opening', 'is-burst');
   $('eventIco').innerHTML = ev.kind === 'chest' ? CHEST_ART : ev.kind === 'trap' ? TRAP_PX : MERCHANT_PX;
   const res = $('eventResult');
   res.hidden = true;
@@ -4230,6 +4232,34 @@ function showWaveEvent(ev: WaveEvent): void {
     b.addEventListener('click', () => {
       const msg = engine.resolveWaveEvent(i);
       box.innerHTML = '';
+      const art = $('eventIco');
+      // Chest: shake -> burst of coins & light -> then the reward text
+      const opening = ev.kind === 'chest' && i === 0;
+      if (opening) {
+        art.classList.remove('is-opening', 'is-burst');
+        void art.offsetWidth;
+        art.classList.add('is-opening');
+        void evHaptics.light();
+        window.setTimeout(() => {
+          art.classList.remove('is-opening');
+          art.classList.add('is-burst');
+          sfxAudio.playFanfare();
+          void evHaptics.medium();
+          const hero = $('evHero');
+          for (let k = 0; k < 18; k++) {
+            const c = document.createElement('span');
+            c.className = 'ev-coin';
+            const a = (Math.PI * 2 * k) / 18 + Math.random() * 0.3;
+            const r = 90 + Math.random() * 70;
+            c.style.setProperty('--dx', `${Math.cos(a) * r}px`);
+            c.style.setProperty('--dy', `${Math.sin(a) * r * 0.75 - 40}px`);
+            c.style.animationDelay = `${Math.random() * 0.08}s`;
+            hero.appendChild(c);
+            window.setTimeout(() => c.remove(), 1300);
+          }
+        }, 720);
+      }
+      window.setTimeout(() => {
       res.textContent = msg;
       res.hidden = false;
       refreshLobbyHeaderBadges();
@@ -4237,8 +4267,12 @@ function showWaveEvent(ev: WaveEvent): void {
       ok.type = 'button';
       ok.className = 'ev-choice is-primary';
       ok.textContent = tr ? 'DEVAM' : 'CONTINUE';
-      ok.addEventListener('click', () => closeTopLayer(dlg));
+      ok.addEventListener('click', () => {
+        $('eventIco').classList.remove('is-opening', 'is-burst');
+        void closeTopLayer(dlg);
+      });
       box.appendChild(ok);
+      }, opening ? 1250 : 0);
     });
     box.appendChild(b);
   });
