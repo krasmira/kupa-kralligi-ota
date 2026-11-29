@@ -373,6 +373,7 @@ function drawHeroFacePortrait(targetCanvas: HTMLCanvasElement, heroId: HeroId): 
   const f = framing[heroId];
   const ratio = w / 68;
 
+  if (AUTO_BUST.has(heroId) && drawHeroBust(ctx, heroId, 0, 0, w, h)) return;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   drawFullBodyHero(ctx, heroId, w * f.xMul, h * f.yMul, {
@@ -383,6 +384,66 @@ function drawHeroFacePortrait(targetCanvas: HTMLCanvasElement, heroId: HeroId): 
     scale: f.sc * ratio,
   });
   ctx.restore();
+}
+
+/** Heroes whose sprites don't fit the fixed bust framing: crop their head automatically. */
+const AUTO_BUST = new Set<HeroId>(['werewolf', 'nightmare', 'sorcerer', 'witch']);
+let bustCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Draw a hero's head & shoulders: render the full sprite off-screen, find where the
+ * pixels are, locate the head (the highest part of the silhouette) and zoom on it.
+ */
+function drawHeroBust(ctx: CanvasRenderingContext2D, heroId: HeroId, dx: number, dy: number, dw: number, dh: number): boolean {
+  const S = 320;
+  if (!bustCanvas) {
+    bustCanvas = document.createElement('canvas');
+    bustCanvas.width = S;
+    bustCanvas.height = S;
+  }
+  const oc = bustCanvas.getContext('2d', { willReadFrequently: true });
+  if (!oc) return false;
+  oc.setTransform(1, 0, 0, 1, 0, 0);
+  oc.clearRect(0, 0, S, S);
+  oc.imageSmoothingEnabled = false;
+  drawFullBodyHero(oc, heroId, S / 2, S - 24, { walkPhase: 0, isWalking: false, attackAnim: 0, hitFlash: 0, scale: 2.4 });
+  const data = oc.getImageData(0, 0, S, S).data;
+  let x0 = S, y0 = S, x1 = -1, y1 = -1;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      if (data[(y * S + x) * 4 + 3] > 40) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return false; // sprite not loaded yet
+  const bw = x1 - x0 + 1;
+  const bh = y1 - y0 + 1;
+  // Head = where the top 30% of the silhouette sits
+  const headRows = Math.max(4, Math.round(bh * 0.3));
+  let sx = 0, n = 0;
+  for (let y = y0; y < y0 + headRows; y++) {
+    for (let x = x0; x <= x1; x++) {
+      if (data[(y * S + x) * 4 + 3] > 40) {
+        sx += x;
+        n++;
+      }
+    }
+  }
+  const headX = n ? sx / n : (x0 + x1) / 2;
+  const tall = bh >= bw * 0.9;
+  const side = tall ? Math.max(bh * 0.5, bw * 0.55) : bh * 0.92;
+  let cx = headX;
+  cx = Math.max(x0 + side / 2 - side * 0.15, Math.min(x1 - side / 2 + side * 0.15, cx));
+  const top = y0 - side * 0.08;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(bustCanvas, cx - side / 2, top, side, side, dx, dy, dw, dh);
+  ctx.restore();
+  return true;
 }
 
 const engine = new OriginalCupEngine(canvas, {
@@ -620,6 +681,8 @@ function renderZoomedPortrait(canvasEl: HTMLCanvasElement, speaker: 'hero' | 'pr
   if (speaker === 'princess') {
     // Zoom right in on SHADOW Princess Alana's hooded face, crown & shoulders!
     if (!drawPrincessPortrait(ctx, w, h)) drawShadowPrincess(ctx, w * 0.54, h * 2.18, 0, 2.28 * ratio, false);
+  } else if ((AUTO_BUST.has(heroId) || heroId === 'toad') && drawHeroBust(ctx, heroId, w * 0.04, h * 0.04, w * 0.92, h * 0.92)) {
+    // auto-framed head for creature-shaped heroes
   } else {
     // Zoom right in on whichever hero is currently active!
     const yMul = heroId === 'mage' ? 1.85 : heroId === 'rogue' ? 2.02 : heroId === 'barbarian' ? 1.98 : 2.15;
@@ -1932,12 +1995,18 @@ function syncHud(hud: HudSnapshot): void {
     const isTr = hud.lang === 'tr';
     const ready = hud.waitingForStrike;
     strikeTimingWrap.classList.toggle('is-dim', !ready);
-    strikeBtn.disabled = !ready;
+    const canParry = !ready && !hud.autoBattle && hud.combatTurn === 'enemy';
+    strikeBtn.disabled = !ready && !canParry;
     strikeBtn.classList.toggle('is-ready', ready);
+    strikeBtn.classList.toggle('is-parry', canParry);
     setTextIfChanged(strikeBtnLabel, ready
       ? isTr
         ? 'VUR!'
         : 'STRIKE!'
+      : canParry
+        ? isTr
+          ? 'SAVUŞTUR!'
+          : 'PARRY!'
       : hud.autoBattle
         ? isTr
           ? 'OTO SAVAŞ'
@@ -2675,14 +2744,18 @@ function ensureStrikeCursorLoop(): void {
 }
 
 strikeBtn.addEventListener('click', () => {
-  engine.triggerPlayerStrike();
+  if (engine.isParryWindow()) engine.tryParry();
+  else engine.triggerPlayerStrike();
 });
 autoBattleBtn.addEventListener('click', () => {
   engine.toggleAutoBattle();
 });
 canvas.addEventListener('pointerdown', () => {
-  if (appMode === 'battle' && engine.isWaitingForStrike()) {
+  if (appMode !== 'battle') return;
+  if (engine.isWaitingForStrike()) {
     engine.triggerPlayerStrike();
+  } else if (engine.isParryWindow()) {
+    engine.tryParry();
   }
 });
 
@@ -2700,13 +2773,8 @@ storySkipBtn.addEventListener('click', () => {
 
 chapterCompleteOverlay.addEventListener('click', () => {
   chapterCompleteOverlay.hidden = true;
-  const hud = engine.getHudSnapshot();
-  const nextChap = Math.min(CHAPTERS.length, hud.chapter + 1);
-  if (nextChap > hud.chapter) {
-    engine.startChapter(nextChap);
-  } else {
-    enterLobby('play');
-  }
+  // Chapter won -> main menu; the player starts the next chapter with SAVAŞ
+  enterLobby('play');
 });
 
 // Training Pack card shortcuts on Lobby
@@ -3007,8 +3075,17 @@ resultReviveBtn.addEventListener('click', () => {
 
 resultPrimaryBtn.addEventListener('click', () => {
   const hud = engine.getHudSnapshot();
-  const nextChap = hud.phase === 'chapter_clear' ? Math.min(CHAPTERS.length, hud.chapter + 1) : hud.chapter;
-  void closeTopLayer(resultDialog).then(() => engine.startChapter(nextChap));
+  if (hud.phase === 'chapter_clear') {
+    // Chapter won: back to the main menu first; SAVAŞ then starts the next chapter
+    const nextChap = Math.min(CHAPTERS.length, hud.chapter + 1);
+    void closeTopLayer(resultDialog).then(() => {
+      enterLobby('play');
+      lobbyChapter = Math.max(lobbyChapter, Math.min(nextChap, engine.getSave().chapter));
+      refreshLobbyUI();
+    });
+    return;
+  }
+  void closeTopLayer(resultDialog).then(() => engine.startChapter(hud.chapter));
 });
 
 resultLobbyBtn.addEventListener('click', () => {

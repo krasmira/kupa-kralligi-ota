@@ -609,17 +609,24 @@ export function drawLegacyForestMap(
 
   // 8. Live Biome Weather Particles (Snowflakes in Ch2, Rising Hell Embers in Ch3/Ch5, Fireflies in Ch1, Ghost Wisps in Ch4!)
   ctx.save();
-  const count = biomeIdx === 1 ? 26 : biomeIdx === 2 ? 22 : 14;
+  const count = biomeIdx === 1 ? 34 : biomeIdx === 2 ? 22 : 14;
   for (let i = 0; i < count; i++) {
     let mx = ((i * 71 + time * (biomeIdx === 1 ? -18 : 14) + Math.sin(time * 1.4 + i) * 14) % (stageW + 20) + stageW + 20) % (stageW + 20) - 10;
     let my = 0;
     let color = '#FEF08A';
     let r = 1.8;
     if (biomeIdx === 1) {
-      // Falling Snowflakes!
-      my = (((i * 47 + time * (42 + (i % 4) * 12)) % (surfaceBottomY + 80)) - 60);
+      // Falling snowflakes: every flake gets its own random lane, speed, size and sway
+      const h1 = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+      const h2 = Math.sin(i * 269.5 + 183.3) * 24634.6345;
+      const rx = h1 - Math.floor(h1);
+      const ry = h2 - Math.floor(h2);
+      const fall = 26 + ry * 38;
+      const span = surfaceBottomY + 80;
+      my = ((ry * span + time * fall) % span) - 60;
+      mx = ((rx * (stageW + 40) + Math.sin(time * (0.6 + rx) + i * 2.3) * (10 + ry * 14) - time * 9 * (0.5 + rx)) % (stageW + 40) + stageW + 40) % (stageW + 40) - 20;
       color = '#FFFFFF';
-      r = 1.6 + (i % 3) * 0.9;
+      r = 1.1 + ry * 2.1;
     } else if (biomeIdx === 2 || biomeIdx === 4) {
       // Rising Glowing Lava Embers!
       my = surfaceBottomY - ((i * 53 + time * (46 + (i % 4) * 14)) % (surfaceBottomY + 40));

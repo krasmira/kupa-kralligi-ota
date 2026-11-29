@@ -113,6 +113,8 @@ const POUR_ROW2_Y = 430;
 const GAME_TEMPO = 1.35;
 
 const SKILL_CARD_ATK_PER_LV = 0.06;
+/** Enemy melee wind-up (game seconds) — the parry tell. */
+const WINDUP_SEC = 0.62;
 
 export class OriginalCupEngine {
   private canvas: HTMLCanvasElement;
@@ -168,6 +170,13 @@ export class OriginalCupEngine {
   private turnTimer = 0.4;
   private shotsLeft = 0;
   // Hero skill run-state
+  // Active defence: tap right before an enemy hit lands to parry it
+  private parryTapAt = -10;
+  private parryLockUntil = 0;
+  private parryCue: number | null = null;
+  private parryTipShown = false;
+  // Wave challenge (small optional goal each wave -> bonus balls & gold)
+  private waveGoal: { kind: 'perfect' | 'parry' | 'nohit'; need: number; got: number; failed: boolean } | null = null;
   private skAttackCount = 0;
   private skWaveAttacks = 0;
   private skOpenerReady = false;
@@ -178,7 +187,8 @@ export class OriginalCupEngine {
   private skKillChainUsed = 0;
   private shotDelay = 0;
   private activeEnemyIdx = 0;
-  private meleeDashPhase: 'none' | 'forward' | 'back' | 'step' = 'none';
+  private meleeDashPhase: 'none' | 'windup' | 'forward' | 'back' | 'step' = 'none';
+  private windupLeft = 0;
   private meleeAttackerId: number | null = null;
   private autoBattle = false;
   private waitingForStrike = false;
@@ -1063,6 +1073,7 @@ export class OriginalCupEngine {
    * plus a base reward per wave and per defeated enemy.
    */
   private finishWaveRewards(): void {
+    this.settleWaveGoal();
     const kills = this.enemies.length;
     const base = 7 + this.stage + kills * 2 + this.waveStrikeBalls;
     const earned = Math.round(base * (1 + this.build.gateBoost * 0.25) + this.build.bonusCupBalls * 0.5);
@@ -1747,6 +1758,43 @@ export class OriginalCupEngine {
   }
 
   // PHASE 3: AUTHENTIC CUP HEROES 3-CARD SKILL SHOP (Pick 1 card, OR Watch Rewarded Ad to GET ALL 3!)
+  private rollWaveGoal(): void {
+    this.waveGoal = null;
+    if (this.stage < 2 || this.autoBattle || Math.random() > 0.7) return;
+    const r = Math.random();
+    const kind: 'perfect' | 'parry' | 'nohit' = r < 0.4 ? 'perfect' : r < 0.75 ? 'parry' : 'nohit';
+    const need = kind === 'perfect' ? 2 : kind === 'parry' ? 1 : 0;
+    this.waveGoal = { kind, need, got: 0, failed: false };
+    const tr = this.save.lang === 'tr';
+    const txt =
+      kind === 'perfect'
+        ? tr ? 'GÖREV: 2 MÜKEMMEL vuruş yap!' : 'GOAL: land 2 PERFECT strikes!'
+        : kind === 'parry'
+          ? tr ? 'GÖREV: 1 saldırıyı SAVUŞTUR!' : 'GOAL: PARRY 1 attack!'
+          : tr ? 'GÖREV: Bu dalgada hasar alma!' : 'GOAL: take no damage this wave!';
+    this.callbacks.onToast(`🎯 ${txt}`);
+  }
+
+  private bumpWaveGoal(kind: 'perfect' | 'parry'): void {
+    const g = this.waveGoal;
+    if (!g || g.kind !== kind || g.failed) return;
+    g.got++;
+    if (g.got === g.need) this.floatingTexts.push({ x: this.heroX, y: GROUND_Y - 120, vy: -24, text: this.save.lang === 'tr' ? 'GÖREV TAMAM!' : 'GOAL DONE!', color: '#86EFAC', scale: 1.1, life: 1.1, maxLife: 1.1 });
+  }
+
+  /** Pay out the wave challenge (called when the wave is cleared). */
+  private settleWaveGoal(): void {
+    const g = this.waveGoal;
+    this.waveGoal = null;
+    if (!g || g.failed || g.got < g.need) return;
+    const balls = 6;
+    const gold = 20 + this.save.chapter * 6;
+    this.waveStrikeBalls += balls;
+    this.save.gold += gold;
+    this.runGoldEarned += gold;
+    this.callbacks.onToast(this.save.lang === 'tr' ? `🎯 Görev ödülü: +${balls} top, +${gold} altın` : `🎯 Goal reward: +${balls} balls, +${gold} gold`);
+  }
+
   private enterShopPhase(): void {
     this.phase = 'shop';
     this.shopPicked = false;
@@ -2609,6 +2657,7 @@ export class OriginalCupEngine {
     // Strike rewards: timing well pays balls for the card shop
     const strikeBalls = tier === 'perfect' ? 2 : tier === 'good' ? 1 : 0;
     if (tier === 'perfect') this.addSuperEnergy(10);
+    if (tier === 'perfect') this.bumpWaveGoal('perfect');
     if (tier === 'perfect' && this.build.sk.perfectGold > 0) {
       const g = Math.round(this.build.sk.perfectGold * (1 + this.save.chapter * 0.15));
       this.save.gold += g;
@@ -2771,7 +2820,7 @@ export class OriginalCupEngine {
   private updateWalking(dt: number): void {
     const walkSpeed = 185;
     this.scrollX += walkSpeed * dt;
-    this.heroWalkPhase += dt * 15;
+    this.heroWalkPhase += dt * 10.5;
     this.walkTimer -= dt;
     this.walkElapsed += dt;
 
@@ -3075,7 +3124,7 @@ export class OriginalCupEngine {
           this.heroMeleePhase = 'back';
           return;
         }
-        this.heroWalkPhase += dt * 18;
+        this.heroWalkPhase += dt * 12;
         this.heroX += 460 * dt;
         const stopX = target.x - this.getEnemySafeGap(target);
         if (this.heroX >= stopX) {
@@ -3106,7 +3155,7 @@ export class OriginalCupEngine {
         }
         return;
       } else {
-        this.heroWalkPhase += dt * 16;
+        this.heroWalkPhase += dt * 11;
         this.heroX -= 440 * dt;
         if (this.heroX <= HERO_HOME_X) {
           this.heroX = HERO_HOME_X;
@@ -3114,6 +3163,28 @@ export class OriginalCupEngine {
           this.heroMeleeTargetId = null;
         }
         return;
+      }
+    }
+
+    // Parry cue: how close the next enemy hit is (1 = far, 0 = landing now)
+    this.parryCue = null;
+    if (this.turn === 'enemy' && !this.autoBattle) {
+      if (this.meleeAttackerId !== null && (this.meleeDashPhase === 'forward' || this.meleeDashPhase === 'windup')) {
+        const a = this.enemies.find((e) => e.id === this.meleeAttackerId);
+        if (a) {
+          const dash = Math.max(0, a.x - (this.heroX + this.getEnemySafeGap(a))) / 360;
+          const left = (this.meleeDashPhase === 'windup' ? Math.max(0, this.windupLeft) : 0) + dash;
+          this.parryCue = Math.max(0, Math.min(1, left / (WINDUP_SEC + 0.08)));
+        }
+      }
+      for (const p of this.projectiles) {
+        if (!p.fromEnemy) continue;
+        const t = Math.hypot(this.heroX - p.x, GROUND_Y - 22 - p.y) / 430 / 0.55;
+        this.parryCue = Math.min(this.parryCue ?? 1, Math.max(0, Math.min(1, t)));
+      }
+      if (this.parryCue !== null && !this.parryTipShown && this.save.chapter <= 3) {
+        this.parryTipShown = true;
+        this.callbacks.onToast(this.save.lang === 'tr' ? 'İpucu: Düşman vurmadan hemen önce ekrana dokun → SAVUŞTUR!' : 'Tip: tap right before an enemy hit lands to PARRY!');
       }
     }
 
@@ -3127,7 +3198,7 @@ export class OriginalCupEngine {
         // 2-step walking approach: enemy walks 1 step closer and stops at new homeX!
         const minStandX = this.heroX + this.getEnemySafeGap(attacker) + 12;
         attacker.homeX = Math.max(minStandX, attacker.homeX);
-        attacker.walkPhase += dt * 15;
+        attacker.walkPhase += dt * 10.5;
         attacker.x -= 280 * dt;
         if (attacker.x <= attacker.homeX) {
           attacker.x = attacker.homeX;
@@ -3135,6 +3206,13 @@ export class OriginalCupEngine {
           this.meleeDashPhase = 'none';
           this.turnTimer = 0.16;
         }
+        return;
+      } else if (this.meleeDashPhase === 'windup') {
+        this.windupLeft -= dt;
+        const k = 1 - Math.max(0, this.windupLeft) / WINDUP_SEC;
+        attacker.x = attacker.homeX + Math.sin(k * Math.PI * 0.5) * 14; // rear back
+        attacker.hitFlash = Math.max(attacker.hitFlash, k > 0.6 ? 0.25 : 0);
+        if (this.windupLeft <= 0) this.meleeDashPhase = 'forward';
         return;
       } else if (this.meleeDashPhase === 'forward') {
         attacker.walkPhase += dt * 16;
@@ -3313,7 +3391,9 @@ export class OriginalCupEngine {
               // Already closed the 2-step distance -> perform melee attack from safe distance!
               attacker.homeX = Math.max(standX, attacker.homeX);
               this.meleeAttackerId = attacker.id;
-              this.meleeDashPhase = 'forward';
+              // Short wind-up first: readable tell + time for the player to parry
+              this.meleeDashPhase = this.autoBattle ? 'forward' : 'windup';
+              this.windupLeft = WINDUP_SEC;
             }
           }
         } else {
@@ -3608,8 +3688,37 @@ export class OriginalCupEngine {
     });
   }
 
+  /** Player tapped during the enemy turn: arm a parry for the next hit. */
+  tryParry(): boolean {
+    if (this.phase !== 'combat' || this.turn !== 'enemy' || this.autoBattle) return false;
+    if (this.elapsedSec < this.parryLockUntil) return false;
+    this.parryTapAt = this.elapsedSec;
+    this.parryLockUntil = this.elapsedSec + 0.55; // no spamming
+    return true;
+  }
+
+  isParryWindow(): boolean {
+    return this.phase === 'combat' && this.turn === 'enemy' && !this.autoBattle;
+  }
+
   private damageHero(rawAtk: number, attacker: CombatEnemy | null): void {
     const sk = this.build.sk;
+    // Parry: tapped within ~0.32s before the hit -> block most of it and strike back
+    if (attacker && !this.autoBattle && this.elapsedSec - this.parryTapAt <= 0.32) {
+      this.parryTapAt = -10;
+      rawAtk = Math.round(rawAtk * 0.2);
+      this.floatingTexts.push({ x: this.heroX + 6, y: GROUND_Y - 104, vy: -30, text: this.save.lang === 'tr' ? 'SAVUŞTURDU!' : 'PARRY!', color: '#FDE047', scale: 1.25, life: 0.9, maxLife: 0.9 });
+      this.spawnParticles(this.heroX + 18, GROUND_Y - 40, '#FDE047', 14, 220);
+      this.shakeMag = Math.max(this.shakeMag, 3);
+      this.addSuperEnergy(12);
+      this.bumpWaveGoal('parry');
+      audio.playAttack();
+      void haptics.medium();
+      if (!attacker.dead) {
+        const b = this.computeHeroBaseStats(this.save.selectedHero);
+        this.hitEnemy(attacker, Math.round(b.atk * this.build.atkMult * 0.6), false);
+      }
+    }
     // Dodge check! (rogue: a crit grants a guaranteed dodge)
     const forcedDodge = this.skCritDodgeCharges > 0;
     if (forcedDodge || (this.build.dodgeChance > 0 && Math.random() < this.build.dodgeChance)) {
@@ -3645,6 +3754,7 @@ export class OriginalCupEngine {
       }
     }
     if (sk.armorStack > 0) this.skArmorStacks = Math.min(8, this.skArmorStacks + 1);
+    if (this.waveGoal?.kind === 'nohit' && mitigated > 0) this.waveGoal.failed = true;
     this.heroHp = Math.max(0, this.heroHp - mitigated);
     if (attacker && !attacker.dead && sk.stick > 0 && Math.random() < sk.stick) attacker.stuck = true;
     if (attacker && !attacker.dead && sk.counter > 0 && this.heroHp > 0 && Math.random() < sk.counter) {
@@ -4547,6 +4657,7 @@ export class OriginalCupEngine {
   /** Hero-exclusive skills that trigger when a new wave begins. */
   private onWaveStartSkills(): void {
     const sk = this.build.sk;
+    this.rollWaveGoal();
     this.skWaveAttacks = 0;
     this.skArmorStacks = 0;
     this.skOpenerReady = sk.opener > 0;
@@ -4716,6 +4827,8 @@ export class OriginalCupEngine {
       shakeX: this.shakeX,
       shakeY: this.shakeY,
       time: this.elapsedSec,
+      parryCue: this.parryCue,
+      parryArmed: this.elapsedSec - this.parryTapAt <= 0.32,
     });
   }
 

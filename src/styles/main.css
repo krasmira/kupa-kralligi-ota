@@ -15450,3 +15450,6 @@ html.is-tablet .duel-arena {
 @keyframes coFloat { 50% { transform: translateY(-6px) rotate(-3deg); } }
 @keyframes coQuake { 20% { translate: -6px 3px; } 40% { translate: 5px -4px; } 60% { translate: -4px 2px; } 80% { translate: 3px -2px; } }
 html.is-tablet .co-dialog .co-stage { /* tablets: keep it centered, sized like a phone */ }
+
+/* Enemy turn: the strike button becomes a parry button */
+.strike-btn.is-parry { background: linear-gradient(180deg, #7dd3fc 0%, #2563eb 100%) !important; filter: none !important; opacity: 1 !important; }

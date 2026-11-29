@@ -76,6 +76,7 @@ class RewardedAdManager {
       let finished = false;
       const isRevive = placement === 'revive';
       const isRewardTv = placement === 'reward_tv';
+      const isOneCard = placement === 'shop_card';
 
       if (titleEl) {
         titleEl.textContent = isRewardTv
@@ -95,9 +96,13 @@ class RewardedAdManager {
             ? lang === 'tr'
               ? 'Günlük Altın ve Elmas Ödülünü Kazanmak İçin Reklamı İzle!'
               : 'Watch the ad to claim your daily Gold & Gems reward!'
-            : lang === 'tr'
-              ? '3 Yetenek Kartının Tamamını Kazanmak İçin Reklamı İzle!'
-              : 'Watch the ad to unlock ALL 3 Skill Cards!';
+            : isOneCard
+              ? lang === 'tr'
+                ? 'Seçtiğin Yetenek Kartını Ücretsiz Almak İçin Reklamı İzle!'
+                : 'Watch the ad to get the chosen Skill Card for free!'
+              : lang === 'tr'
+                ? '3 Yetenek Kartının Tamamını Kazanmak İçin Reklamı İzle!'
+                : 'Watch the ad to unlock ALL 3 Skill Cards!';
       }
       skipBtn.textContent = lang === 'tr' ? 'Kapat (Ödül Yok)' : 'Close (No Reward)';
       claimBtn.textContent = isRevive
@@ -108,9 +113,13 @@ class RewardedAdManager {
           ? lang === 'tr'
             ? 'ÖDÜLÜ AL!'
             : 'CLAIM REWARD!'
-          : lang === 'tr'
-            ? '3 KARTI AL!'
-            : 'CLAIM ALL 3!';
+          : isOneCard
+            ? lang === 'tr'
+              ? 'KARTI AL!'
+              : 'CLAIM CARD!'
+            : lang === 'tr'
+              ? '3 KARTI AL!'
+              : 'CLAIM ALL 3!';
       claimBtn.hidden = true;
       claimBtn.disabled = true;
       skipBtn.hidden = false;

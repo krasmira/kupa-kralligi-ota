@@ -1,3 +1,4 @@
+import { filtered } from './filterCache';
 import { legacyAssets } from './legacyAssets';
 
 /**
@@ -264,16 +265,16 @@ export function drawBiomeGround(
     const off = ((scrollX % tw) + tw) % tw;
     ctx.fillStyle = spec.deep;
     ctx.fillRect(x0, y + th - 2, x1 - x0, Math.max(0, bottomY - y - th + 2));
-    if (spec.filter) ctx.filter = spec.filter;
+    // Colour filter baked once (live ctx.filter on ~100 tile blits per frame made Buzul Vadi lag)
+    const src = spec.filter ? filtered(img, spec.filter) : img;
     for (let x = x0 - off - tw; x < x1 + tw; x += tw) {
-      ctx.drawImage(img, spec.sx, spec.sy, spec.sw, spec.sh, Math.floor(x), y, tw + 1, th);
+      ctx.drawImage(src, spec.sx, spec.sy, spec.sw, spec.sh, Math.floor(x), y, tw + 1, th);
       // Repeat the body texture downward so the floor never looks like a thin strip
       const bh = Math.round(spec.bh * k);
       for (let yy = y + th; yy < bottomY; yy += bh) {
-        ctx.drawImage(img, spec.sx, spec.by, spec.sw, spec.bh, Math.floor(x), yy, tw + 1, bh);
+        ctx.drawImage(src, spec.sx, spec.by, spec.sw, spec.bh, Math.floor(x), yy, tw + 1, bh);
       }
     }
-    ctx.filter = 'none';
     if (spec.snowCap) drawSnowCap(ctx, x0, x1, y + 1 * k, scrollX, 1.6 * scale);
     // Depth: darken the floor gradually below the walking line
     const g = ctx.createLinearGradient(0, feetY + 10 * scale, 0, feetY + 90 * scale);

@@ -97,10 +97,13 @@ export function drawMonsterArt(
   const k = (spec.h / (spec.footY - spec.topY)) * scale;
   const dw = spec.frameW * k;
   const dh = spec.frameH * k;
-  const frame = Math.floor(Math.abs(opts.walkPhase) * spec.speed) % spec.frames;
+  // These sheets are idle loops: play them at a calm, fixed ~7 fps on the real clock
+  // (not on walk/attack phases, which spin far too fast when sped up)
+  const now = typeof performance !== 'undefined' ? performance.now() / 1000 : 0;
+  const frame = Math.floor(now * 7 * spec.speed + x * 0.013) % spec.frames;
   const lunge = (opts.attackAnim > 0 ? Math.sin(opts.attackAnim * Math.PI) * 14 * scale : 0) * (facingRight ? 1 : -1);
   // Gentle bob while walking so idle loops still read as movement
-  const bob = opts.isWalking ? -Math.abs(Math.sin(opts.walkPhase * 1.6)) * 2.5 * scale : 0;
+  const bob = opts.isWalking ? -Math.abs(Math.sin(now * 5.5)) * 2.5 * scale : 0;
 
   ctx.save();
   ctx.translate(x + lunge, y + bob);

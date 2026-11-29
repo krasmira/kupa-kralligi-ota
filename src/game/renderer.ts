@@ -44,6 +44,9 @@ import {
 
 export interface OriginalCupRenderState {
   phase: GamePhase;
+  /** Enemy hit incoming: 1 far … 0 landing (null = nothing to parry) */
+  parryCue?: number | null;
+  parryArmed?: boolean;
   introBeat: number;
   princessX: number;
   bossCutsceneX: number;
@@ -1166,6 +1169,7 @@ export class OriginalCupRenderer {
 
     // Authentic Cup Heroes Shield Badge + Green HP Bar ABOVE Hero
     this.drawHeroOverheadBar(ctx, state.heroX, GROUND_Y - Math.round(82 * CHAR_SCALE), state.heroHp, state.heroMaxHp, state.heroArmorPct);
+    if (state.parryCue !== null && state.parryCue !== undefined) this.drawParryCue(ctx, state);
 
     // Melee slash arc VFX
     if (state.heroSlashArc > 0.05) {
@@ -1298,6 +1302,44 @@ export class OriginalCupRenderer {
   }
 
   /** Hero Overhead Steel Shield Badge + Green HP Bar (Exact match to screenshots 2, 5, 6, 7, 10!) */
+  /** Shrinking ring around the hero: tap when it closes to parry the hit. */
+  private drawParryCue(ctx: CanvasRenderingContext2D, state: OriginalCupRenderState): void {
+    const cue = state.parryCue ?? 1;
+    const cx = state.heroX + 4;
+    const cy = GROUND_Y - 30;
+    const inWindow = cue < 0.42;
+    ctx.save();
+    // target ring
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 24, 30, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    // closing ring
+    const k = 1 + cue * 1.9;
+    ctx.lineWidth = inWindow ? 5 : 3.5;
+    ctx.strokeStyle = state.parryArmed ? '#4ADE80' : inWindow ? '#FDE047' : 'rgba(253,224,71,0.75)';
+    ctx.shadowColor = inWindow ? '#FDE047' : 'transparent';
+    ctx.shadowBlur = inWindow ? 10 : 0;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 24 * k, 30 * k, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (inWindow && !state.parryArmed) {
+      ctx.font = `900 13px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = INK;
+      ctx.lineJoin = 'round';
+      const txt = 'DOKUN!';
+      ctx.strokeText(txt, cx, cy - 46);
+      ctx.fillStyle = '#FDE047';
+      ctx.fillText(txt, cx, cy - 46);
+    }
+    ctx.restore();
+  }
+
   private drawHeroOverheadBar(
     ctx: CanvasRenderingContext2D,
     x: number,
