@@ -159,6 +159,9 @@ export interface SaveData {
   /** 0..1 sliders in settings */
   sfxVolume?: number;
   musicVolume?: number;
+  /** First-time tutorial: steps already shown, or true when finished/skipped */
+  tutorialSeen?: string[];
+  tutorialDone?: boolean;
   /** Cosmetic ball skin id */
   ballSkin?: string;
   ownedBallSkins?: string[];
@@ -294,6 +297,8 @@ export interface CombatEnemy {
   st?: import('./status').EnemyStatus;
   /** Enemy behaviour tags rolled per chapter (see modifiers.ts) */
   bh?: import('./modifiers').Behaviour[];
+  /** Reinforcement still marching into position */
+  entering?: boolean;
   /** Arena: this foe is a rival champion drawn as a hero */
   rivalHero?: HeroId;
   /** Avenge stacks (+20% atk each) */
@@ -508,6 +513,9 @@ export interface CannonShot {
 }
 
 export interface HudSnapshot {
+  subWave?: number;
+  subWaveTotal?: number;
+  doubleWaves?: number[];
   gameMode?: GameMode;
   waveKind?: 'normal' | 'mini' | 'boss';
   phase: GamePhase;

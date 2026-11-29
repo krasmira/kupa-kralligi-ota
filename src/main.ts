@@ -2052,11 +2052,14 @@ function syncHud(hud: HudSnapshot): void {
     if (hud.gameMode === 'endless') label = tr ? `DALGA ${displayWave}` : `WAVE ${displayWave}`;
     else if (hud.gameMode === 'rush') label = tr ? `AŞAMA ${Math.ceil(displayWave / 5)} · ${((displayWave - 1) % 5) + 1}/5` : `STAGE ${Math.ceil(displayWave / 5)} · ${((displayWave - 1) % 5) + 1}/5`;
     else if (hud.gameMode === 'arena') label = tr ? `TUR ${displayWave}/3` : `ROUND ${displayWave}/3`;
+    if (hud.subWaveTotal && hud.subWaveTotal > 1 && hud.phase !== 'shop') label += ` · ${hud.subWave ?? 1}/2`;
     setTextIfChanged(stagePill, label);
   }
   const pct = Math.max(8, Math.min(100, Math.round((displayWave / hud.maxStages) * 100)));
   waveProgressFill.style.width = `${pct}%`;
   wavePointer.style.left = `${pct}%`;
+  renderWaveSegments(hud, displayWave);
+  tutorialTick(hud);
 
   setTextIfChanged(battleGoldValue, formatCompactNum(hud.gold));
   setTextIfChanged(battleGoldHud, formatCompactNum(hud.gold));
@@ -4468,6 +4471,138 @@ function showWaveEvent(ev: WaveEvent): void {
     box.appendChild(b);
   });
   openTopLayer(dlg);
+}
+
+// ───────────────────────── First-time tutorial (Eğitim) ─────────────────────────
+interface TutStep {
+  id: string;
+  target?: string;
+  tr: string;
+  en: string;
+  /** wait for the player to do the thing instead of pressing OK */
+  waitFor?: () => boolean;
+}
+const TUT: Record<string, TutStep> = {
+  walk: { id: 'walk', tr: 'Hoş geldin kahraman! Prenses Alana kaçırıldı. Kahramanın kendiliğinden ilerler; düşmanla karşılaşınca sıra tabanlı savaş başlar.', en: 'Welcome, hero! Princess Alana has been kidnapped. Your hero walks on their own; meeting foes starts a turn-based fight.' },
+  strike: { id: 'strike', target: '#combatStrikeBar', tr: 'Senin sıran! Çubuk ortadaki yeşil bölgeye gelince VUR’a bas. Tam ortası MÜKEMMEL: ×1.5 kritik!', en: 'Your turn! Tap STRIKE when the bar is in the green middle. Dead centre is PERFECT: ×1.5 crit!', waitFor: () => !engine.isWaitingForStrike() },
+  parry: { id: 'parry', target: '#combatStrikeBar', tr: 'Düşman saldırıyor! Üstünde “!” çıkar ve kahramanının etrafında halka daralır. Halka sarı bölgeye girince (ŞİMDİ!) dokun = SAVUŞTUR. Beyaz bölgede dokunursan MÜKEMMEL: hiç hasar almazsın!', en: 'An enemy is attacking! A “!” appears and a ring closes on your hero. Tap when it enters the yellow zone (NOW!) to PARRY. In the white zone it’s PERFECT: no damage at all!' },
+  shop: { id: 'shop', target: '#shopCardsList', tr: 'Dalga bitti! Kazandığın toplarla kart al. Kartlar bu koşu boyunca kahramanını güçlendirir. Hazır olunca GEÇ’e bas.', en: 'Wave cleared! Spend your balls on cards. Cards power up your hero for this run. Press NEXT when ready.' },
+  speed: { id: 'speed', target: '#speedBtn', tr: 'İpucu: Buradan oyunu x2 / x3 hızlandırabilirsin. OTO butonu savaşı senin yerine oynar (ama savuşturma yapamaz).', en: 'Tip: speed the game up to x2 / x3 here. AUTO plays for you (but it can’t parry).' },
+  done: { id: 'done', tr: 'Eğitim tamam! Bölümü bitir; lobide ekipman, kahraman ve sandıklarla güçlenmeyi unutma. Bol şans!', en: 'Training complete! Finish the chapter, then power up with gear, heroes and chests in the lobby. Good luck!' },
+};
+let tutActive: string | null = null;
+function tutSeen(id: string): boolean {
+  const s = engine.getSave();
+  return !!s.tutorialDone || (s.tutorialSeen ?? []).includes(id);
+}
+function tutMark(id: string): void {
+  const s = engine.getSave();
+  if (!s.tutorialSeen) s.tutorialSeen = [];
+  if (!s.tutorialSeen.includes(id)) s.tutorialSeen.push(id);
+  if (id === 'done') s.tutorialDone = true;
+  engine.commitSave();
+}
+function closeTutorial(): void {
+  document.getElementById('tutLayer')?.remove();
+  document.querySelectorAll('.tut-focus').forEach((e) => e.classList.remove('tut-focus'));
+  engine.setTutorialPause(false);
+  tutActive = null;
+}
+function showTutorial(id: string): void {
+  if (tutActive || tutSeen(id)) return;
+  const step = TUT[id];
+  if (!step) return;
+  tutActive = id;
+  tutMark(id);
+  const tr = engine.getSave().lang !== 'en';
+  const layer = document.createElement('div');
+  layer.id = 'tutLayer';
+  layer.className = 'tut-layer' + (step.waitFor ? ' is-passive' : '');
+  const target = step.target ? (document.querySelector(step.target) as HTMLElement | null) : null;
+  layer.innerHTML = `<div class="tut-bubble">
+    <div class="tut-head"><span class="tut-badge">${tr ? 'EĞİTİM' : 'TRAINING'}</span><button type="button" class="tut-skip">${tr ? 'Eğitimi geç' : 'Skip training'}</button></div>
+    <p>${tr ? step.tr : step.en}</p>
+    ${step.waitFor ? '' : `<button type="button" class="tut-ok">${tr ? 'ANLADIM' : 'GOT IT'}</button>`}
+  </div>`;
+  document.body.appendChild(layer);
+  const bubble = layer.querySelector('.tut-bubble') as HTMLElement;
+  if (target && !target.hidden && target.offsetParent !== null) {
+    target.classList.add('tut-focus');
+    const r = target.getBoundingClientRect();
+    const below = r.top < window.innerHeight * 0.45;
+    bubble.style.top = below ? `${Math.min(window.innerHeight - 220, r.bottom + 14)}px` : '';
+    bubble.style.bottom = below ? '' : `${Math.max(10, window.innerHeight - r.top + 14)}px`;
+    bubble.classList.add(below ? 'arrow-up' : 'arrow-down');
+  } else bubble.style.top = '22%';
+  // Freeze the action while reading (not for "do it now" steps, where the game is already waiting)
+  if (!step.waitFor) engine.setTutorialPause(true);
+  layer.querySelector('.tut-ok')?.addEventListener('click', () => {
+    closeTutorial();
+    if (id === 'shop' && !tutSeen('speed')) window.setTimeout(() => showTutorial('speed'), 400);
+  });
+  layer.querySelector('.tut-skip')?.addEventListener('click', () => {
+    const s = engine.getSave();
+    s.tutorialDone = true;
+    engine.commitSave();
+    closeTutorial();
+  });
+  if (step.waitFor) {
+    const iv = window.setInterval(() => {
+      if (!document.getElementById('tutLayer') || step.waitFor!()) {
+        window.clearInterval(iv);
+        if (tutActive === id) closeTutorial();
+      }
+    }, 120);
+  }
+}
+/** Called from the HUD sync: fire the right coach mark for what's on screen. */
+function tutorialTick(hud: HudSnapshot): void {
+  const s = engine.getSave();
+  if (s.tutorialDone || tutActive || appMode !== 'battle' || hud.gameMode !== 'chapters') return;
+  if (s.bestChapter > 2 && !(s.tutorialSeen ?? []).length) {
+    s.tutorialDone = true; // veterans never see it
+    return;
+  }
+  if (hud.phase === 'walk' && !tutSeen('walk')) showTutorial('walk');
+  else if (hud.phase === 'combat' && engine.isWaitingForStrike() && !hud.autoBattle && !tutSeen('strike')) showTutorial('strike');
+  else if (hud.phase === 'combat' && !hud.autoBattle && (engine.getParryCue() ?? 1) < 0.75 && !tutSeen('parry')) showTutorial('parry');
+  else if (hud.phase === 'shop' && !tutSeen('shop')) showTutorial('shop');
+  else if (hud.phase === 'chapter_clear' && !tutSeen('done')) showTutorial('done');
+}
+
+// ───────────────────────── Segmented wave bar (double waves show as split segments) ─────────────────────────
+let lastWaveSegKey = '';
+function renderWaveSegments(hud: HudSnapshot, displayWave: number): void {
+  const host = document.querySelector('.ch-wave-ticks') as HTMLElement | null;
+  if (!host) return;
+  const max = hud.maxStages;
+  const segmented = max > 0 && max <= 12;
+  waveHeaderBox.classList.toggle('has-segments', segmented);
+  if (!segmented) {
+    if (lastWaveSegKey) host.innerHTML = '';
+    lastWaveSegKey = '';
+    return;
+  }
+  const doubles = hud.doubleWaves ?? [];
+  const sub = hud.phase === 'shop' ? 1 : (hud.subWave ?? 1);
+  const key = `${max}|${displayWave}|${sub}|${doubles.join(',')}|${hud.phase === 'shop'}`;
+  if (key === lastWaveSegKey) return;
+  lastWaveSegKey = key;
+  let html = '';
+  for (let w = 1; w <= max; w++) {
+    const isBoss = w === max && hud.gameMode !== 'arena';
+    const isMini = w === Math.ceil(max / 2) && max >= 10;
+    const dbl = doubles.includes(w);
+    const done = w < displayWave || (hud.phase === 'shop' && w === displayWave - 1);
+    const cur = w === displayWave && hud.phase !== 'shop';
+    const cls = ['wseg', done ? 'is-done' : '', cur ? 'is-cur' : '', isBoss ? 'is-boss' : '', isMini ? 'is-mini' : '', dbl ? 'is-double' : ''].filter(Boolean).join(' ');
+    if (dbl) {
+      const h1 = done || (cur && sub >= 2) ? ' is-done' : cur ? ' is-cur' : '';
+      const h2 = done ? ' is-done' : cur && sub >= 2 ? ' is-cur' : '';
+      html += `<span class="${cls}"><i class="wseg-half${h1}"></i><i class="wseg-half${h2}"></i></span>`;
+    } else html += `<span class="${cls}"></span>`;
+  }
+  host.innerHTML = html;
 }
 
 // ───────────────────────── Trap event scene (pixel trap + the player's own hero) ─────────────────────────

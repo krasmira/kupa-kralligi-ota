@@ -48,6 +48,8 @@ export interface OriginalCupRenderState {
   /** Enemy hit incoming: 1 far … 0 landing (null = nothing to parry) */
   parryCue?: number | null;
   parryArmed?: boolean;
+  parryFromX?: number | null;
+  parryFromY?: number | null;
   introBeat: number;
   princessX: number;
   bossCutsceneX: number;
@@ -1576,36 +1578,62 @@ export class OriginalCupRenderer {
     const cue = state.parryCue ?? 1;
     const cx = state.heroX + 4;
     const cy = GROUND_Y - 30;
-    const inWindow = cue < 0.42;
+    const WINDOW = 0.5;
+    const PERFECT = 0.2;
+    const inWindow = cue < WINDOW;
+    const armed = !!state.parryArmed;
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 18);
     ctx.save();
-    // target ring
+    // "!" tell over the attacker
+    if (state.parryFromX != null && state.parryFromY != null && !armed) {
+      const ex = state.parryFromX;
+      const ey = state.parryFromY - 8 - (inWindow ? pulse * 4 : 0);
+      ctx.beginPath();
+      ctx.arc(ex, ey, inWindow ? 13 : 10, 0, Math.PI * 2);
+      ctx.fillStyle = inWindow ? '#EF4444' : '#F59E0B';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = `900 ${inWindow ? 18 : 14}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('!', ex, ey + 1);
+    }
+    // timing zones on the hero: outer = parry window, inner = perfect
     ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.45)';
+    const zw = 1 + WINDOW * 1.9;
     ctx.beginPath();
-    ctx.ellipse(cx, cy, 24, 30, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, cy, 24 * zw, 30 * zw, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.10)';
+    ctx.fill();
+    const zp = 1 + PERFECT * 1.9;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 24 * zp, 30 * zp, 0, 0, Math.PI * 2);
     ctx.stroke();
     // closing ring
     const k = 1 + cue * 1.9;
-    ctx.lineWidth = inWindow ? 5 : 3.5;
-    ctx.strokeStyle = state.parryArmed ? '#4ADE80' : inWindow ? '#FDE047' : 'rgba(253,224,71,0.75)';
-    ctx.shadowColor = inWindow ? '#FDE047' : 'transparent';
-    ctx.shadowBlur = inWindow ? 10 : 0;
+    ctx.lineWidth = inWindow ? 6 : 4;
+    ctx.strokeStyle = armed ? '#4ADE80' : cue < PERFECT ? '#FFFFFF' : inWindow ? '#FDE047' : '#F97316';
     ctx.beginPath();
     ctx.ellipse(cx, cy, 24 * k, 30 * k, 0, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.shadowBlur = 0;
-    if (inWindow && !state.parryArmed) {
-      ctx.font = `900 13px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = INK;
-      ctx.lineJoin = 'round';
-      const txt = 'DOKUN!';
-      ctx.strokeText(txt, cx, cy - 46);
-      ctx.fillStyle = '#FDE047';
-      ctx.fillText(txt, cx, cy - 46);
-    }
+    // label
+    const txt = armed ? 'HAZIR' : inWindow ? 'ŞİMDİ!' : 'BEKLE…';
+    ctx.font = `900 ${inWindow && !armed ? 17 : 13}px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = INK;
+    ctx.lineJoin = 'round';
+    const ty = cy - 30 * zw - 14;
+    ctx.strokeText(txt, cx, ty);
+    ctx.fillStyle = armed ? '#4ADE80' : inWindow ? '#FDE047' : '#FDBA74';
+    ctx.fillText(txt, cx, ty);
     ctx.restore();
   }
 

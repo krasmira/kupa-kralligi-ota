@@ -122,7 +122,10 @@ const GAME_TEMPO = 1.35;
 
 const SKILL_CARD_ATK_PER_LV = 0.06;
 /** Enemy melee wind-up (game seconds) — the parry tell. */
-const WINDUP_SEC = 0.62;
+const WINDUP_SEC = 1.0;
+/** Parry window: the closing ring must be inside this fraction (0..1) of the attack tell */
+const PARRY_WINDOW = 0.5;
+const PARRY_PERFECT = 0.2;
 
 export class OriginalCupEngine {
   private canvas: HTMLCanvasElement;
@@ -179,8 +182,10 @@ export class OriginalCupEngine {
   private shotsLeft = 0;
   // Hero skill run-state
   // Active defence: tap right before an enemy hit lands to parry it
-  private parryTapAt = -10;
   private parryLockUntil = 0;
+  /** Armed for the incoming hit (cue value at tap time) */
+  private parryArmedCue: number | null = null;
+  private parryFrom: { x: number; y: number } | null = null;
   private parryCue: number | null = null;
   private parryTipShown = false;
   // Wave challenge (small optional goal each wave -> bonus balls & gold)
@@ -283,6 +288,10 @@ export class OriginalCupEngine {
   private freeRerolls = 0;
   /** Active chapter rules (see modifiers.ts) */
   private mods: ChapterModifier[] = [];
+  /** Double waves: the second group waits here and storms in once the first group falls */
+  private reserveEnemies: CombatEnemy[] = [];
+  private subWave = 1;
+  private subWaveTotal = 1;
   /** Set by special modes (endless / rush) to override chapter rules */
   private modeModifiers: ChapterModifier[] | null = null;
   /** Which game mode the current run belongs to */
@@ -1192,6 +1201,7 @@ export class OriginalCupEngine {
     }
 
     decorateEnemies(this.enemies, this.mods, this.save.chapter, stageNum);
+    this.splitIntoSubWaves();
     if (this.gameMode === 'chapters') this.callbacks.onToast(getText(this.save.lang).stageBanner(this.save.chapter, stageNum));
     this.emitHud(true);
   }
@@ -1404,6 +1414,15 @@ export class OriginalCupEngine {
     audio.playFanfare();
     this.emitHud(true);
     return true;
+  }
+
+  /** Tutorial coach marks freeze the action while the player reads. */
+  setTutorialPause(on: boolean): void {
+    this.tutorialHold = on;
+  }
+
+  getParryCue(): number | null {
+    return this.parryCue;
   }
 
   getGameMode(): GameMode {
@@ -3112,15 +3131,20 @@ export class OriginalCupEngine {
   }
 
   // Main Simulation Update
+  private tutorialHold = false;
   private update(rawDt: number): void {
     this.elapsedSec += rawDt;
-    if (this.paused) return;
+    if (this.paused || this.tutorialHold) return;
 
     // Game-Feel Hit-Stop: brief 45-95ms time slow on Crits & Boss Kills (shake still decays in real time!)
     let timeScale = 1;
     if (this.hitStopTimer > 0) {
       this.hitStopTimer = Math.max(0, this.hitStopTimer - rawDt);
       timeScale = 0.06;
+    }
+    // Parry "bullet time": while an enemy hit is inside the parry window, slow the action down so the timing reads
+    if (this.phase === 'combat' && this.parryCue !== null && this.parryCue < PARRY_WINDOW && this.parryArmedCue === null && !this.autoBattle) {
+      timeScale *= 0.42;
     }
     // Base tempo: battles play ~35% faster than before (x2 still doubles on top).
     const dt = rawDt * this.speedMultiplier * timeScale * GAME_TEMPO * (1 + Math.min(0.6, this.stBoost.haste));
@@ -3352,6 +3376,22 @@ export class OriginalCupEngine {
 
   private updateCombat(dt: number): void {
     this.heroWalkPhase += dt * 3;
+    // Reinforcements marching in: hold the turn flow until they're in position
+    if (this.enemies.some((e) => e.entering)) {
+      for (const e of this.enemies) {
+        if (!e.entering) continue;
+        e.walkPhase += dt * 10;
+        e.x = Math.max(e.homeX, e.x - 300 * dt);
+        if (e.x <= e.homeX) e.entering = false;
+      }
+      if (!this.enemies.some((e) => e.entering)) {
+        this.turn = 'hero';
+        this.shotsLeft = 1 + this.build.extraShots;
+        this.turnTimer = 0.3;
+        this.emitHud(true);
+      }
+      return;
+    }
     if (this.heroAttackAnim > 0) this.heroAttackAnim = Math.max(0, this.heroAttackAnim - dt * 3.8);
     if (this.heroHitFlash > 0) this.heroHitFlash = Math.max(0, this.heroHitFlash - dt * 3.5);
     if (this.heroSlashArc > 0) this.heroSlashArc = Math.max(0, this.heroSlashArc - dt * 4.5);
@@ -3459,6 +3499,10 @@ export class OriginalCupEngine {
 
     // Check Stage Clear!
     const aliveEnemies = this.enemies.filter((e) => !e.dead);
+    if (aliveEnemies.length === 0 && this.projectiles.length === 0 && this.reserveEnemies.length > 0) {
+      this.bringReinforcements();
+      return;
+    }
     if (aliveEnemies.length === 0 && this.projectiles.length === 0 && this.droppedBalls.length === 0) {
       if (this.gameMode !== 'chapters') {
         const max = modeMaxStages(this.gameMode);
@@ -3591,16 +3635,19 @@ export class OriginalCupEngine {
           const dash = Math.max(0, a.x - (this.heroX + this.getEnemySafeGap(a))) / 360;
           const left = (this.meleeDashPhase === 'windup' ? Math.max(0, this.windupLeft) : 0) + dash;
           this.parryCue = Math.max(0, Math.min(1, left / (WINDUP_SEC + 0.08)));
+          this.parryFrom = { x: a.x, y: a.y - 86 * a.scale };
         }
       }
       for (const p of this.projectiles) {
         if (!p.fromEnemy) continue;
         const t = Math.hypot(this.heroX - p.x, GROUND_Y - 22 - p.y) / 430 / 0.55;
+        if (t < (this.parryCue ?? 2)) this.parryFrom = { x: p.x, y: p.y - 30 };
         this.parryCue = Math.min(this.parryCue ?? 1, Math.max(0, Math.min(1, t)));
       }
-      if (this.parryCue !== null && !this.parryTipShown && this.save.chapter <= 3) {
+      if (this.parryCue === null) this.parryFrom = null;
+      if (this.parryCue !== null && !this.parryTipShown && this.save.chapter <= 3 && this.save.tutorialDone) {
         this.parryTipShown = true;
-        this.callbacks.onToast(this.save.lang === 'tr' ? 'İpucu: Düşman vurmadan hemen önce ekrana dokun → SAVUŞTUR!' : 'Tip: tap right before an enemy hit lands to PARRY!');
+        this.callbacks.onToast(this.save.lang === 'tr' ? 'İpucu: Halka sarı bölgeye girince (ŞİMDİ!) dokun → SAVUŞTUR!' : 'Tip: tap when the ring enters the yellow zone (NOW!) to PARRY!');
       }
     }
 
@@ -3624,7 +3671,7 @@ export class OriginalCupEngine {
         }
         return;
       } else if (this.meleeDashPhase === 'windup') {
-        this.windupLeft -= dt;
+        this.windupLeft -= dt / this.speedMultiplier; // same readable tell at x2 / x3
         const k = 1 - Math.max(0, this.windupLeft) / WINDUP_SEC;
         attacker.x = attacker.homeX + Math.sin(k * Math.PI * 0.5) * 14; // rear back
         attacker.hitFlash = Math.max(attacker.hitFlash, k > 0.6 ? 0.25 : 0);
@@ -3835,6 +3882,8 @@ export class OriginalCupEngine {
             this.floatingTexts.push({ x: this.heroX, y: GROUND_Y - 64, vy: -26, text: `-${d}`, color: '#A78BFA', scale: 0.85, life: 0.6, maxLife: 0.6 });
           }
           this.turn = 'hero';
+          this.parryArmedCue = null;
+          this.parryLockUntil = 0;
           this.skKillChainUsed = 0;
           this.shotsLeft = 1 + this.build.extraShots + (Math.random() < this.stBoost.haste ? 1 : 0);
           this.shotDelay = 0.04;
@@ -4162,9 +4211,18 @@ export class OriginalCupEngine {
   /** Player tapped during the enemy turn: arm a parry for the next hit. */
   tryParry(): boolean {
     if (this.phase !== 'combat' || this.turn !== 'enemy' || this.autoBattle) return false;
-    if (this.elapsedSec < this.parryLockUntil) return false;
-    this.parryTapAt = this.elapsedSec;
-    this.parryLockUntil = this.elapsedSec + 0.55; // no spamming
+    if (this.elapsedSec < this.parryLockUntil || this.parryArmedCue !== null) return false;
+    if (this.parryCue === null) return false;
+    const tr = this.save.lang === 'tr';
+    if (this.parryCue >= PARRY_WINDOW) {
+      // Too early: locked out for this hit
+      this.parryLockUntil = this.elapsedSec + 0.9;
+      this.floatingTexts.push({ x: this.heroX + 6, y: GROUND_Y - 100, vy: -24, text: tr ? 'ERKEN!' : 'TOO EARLY!', color: '#F87171', scale: 1, life: 0.7, maxLife: 0.7 });
+      void haptics.light();
+      return false;
+    }
+    this.parryArmedCue = this.parryCue;
+    this.floatingTexts.push({ x: this.heroX + 6, y: GROUND_Y - 100, vy: -20, text: tr ? 'HAZIR!' : 'READY!', color: '#4ADE80', scale: 0.9, life: 0.5, maxLife: 0.5 });
     return true;
   }
 
@@ -4180,10 +4238,15 @@ export class OriginalCupEngine {
       return;
     }
     // Parry: tapped within ~0.32s before the hit -> block most of it and strike back
-    if (attacker && !this.autoBattle && this.elapsedSec - this.parryTapAt <= 0.32) {
-      this.parryTapAt = -10;
-      rawAtk = Math.round(rawAtk * 0.2);
-      this.floatingTexts.push({ x: this.heroX + 6, y: GROUND_Y - 104, vy: -30, text: this.save.lang === 'tr' ? 'SAVUŞTURDU!' : 'PARRY!', color: '#FDE047', scale: 1.25, life: 0.9, maxLife: 0.9 });
+    if (attacker && !this.autoBattle && this.parryArmedCue !== null) {
+      const perfect = this.parryArmedCue <= PARRY_PERFECT;
+      this.parryArmedCue = null;
+      rawAtk = perfect ? 0 : Math.round(rawAtk * 0.2);
+      this.hitStopTimer = Math.max(this.hitStopTimer, perfect ? 0.12 : 0.07);
+      this.spawnRing(this.heroX + 18, GROUND_Y - 40, perfect ? '#FFFFFF' : '#FDE047', perfect ? 90 : 60, 0.35);
+      this.spawnSparks(this.heroX + 22, GROUND_Y - 44, '#FDE047', perfect ? 18 : 10, 300);
+      if (perfect) this.flashScreen(0.35, '#FFF7D6');
+      this.floatingTexts.push({ x: this.heroX + 6, y: GROUND_Y - 104, vy: -30, text: this.save.lang === 'tr' ? (perfect ? 'MÜKEMMEL SAVUŞTURMA!' : 'SAVUŞTURDU!') : perfect ? 'PERFECT PARRY!' : 'PARRY!', color: perfect ? '#FFFFFF' : '#FDE047', scale: perfect ? 1.3 : 1.2, life: 1, maxLife: 1 });
       this.spawnParticles(this.heroX + 18, GROUND_Y - 40, '#FDE047', 14, 220);
       this.shakeMag = Math.max(this.shakeMag, 3);
       this.addSuperEnergy(12);
@@ -4192,8 +4255,9 @@ export class OriginalCupEngine {
       void haptics.medium();
       if (!attacker.dead) {
         const b = this.computeHeroBaseStats(this.save.selectedHero);
-        this.hitEnemy(attacker, Math.round(b.atk * this.build.atkMult * 0.6), false);
+        this.hitEnemy(attacker, Math.round(b.atk * this.build.atkMult * (perfect ? 1.2 : 0.6)), false);
       }
+      if (perfect) return; // perfect parry: no damage at all
     }
     // Dodge check! (rogue: a crit grants a guaranteed dodge)
     const forcedDodge = this.skCritDodgeCharges > 0;
@@ -4997,6 +5061,66 @@ export class OriginalCupEngine {
     if (extraBalls > 0) this.spawnDroppedBall(enemy.x, enemy.y - 26, extraBalls, 'white');
   }
 
+  /** Which waves of this chapter are double (for the top wave bar). */
+  private getDoubleWaveList(): number[] {
+    if (this.gameMode !== 'chapters') return this.subWaveTotal > 1 ? [this.stage] : [];
+    const ch = this.save.chapter;
+    if (ch < 2) return [];
+    return ch >= 8 ? [3, 7, 8] : [3, 7];
+  }
+
+  /** Some normal waves come in two parts (shown on the top wave bar). */
+  private splitIntoSubWaves(): void {
+    this.reserveEnemies = [];
+    this.subWave = 1;
+    this.subWaveTotal = 1;
+    if (this.waveKind !== 'normal' || this.gameMode === 'arena') return;
+    const w = this.stage;
+    const ch = this.save.chapter;
+    const double =
+      this.gameMode === 'chapters'
+        ? ch >= 2 && (w === 3 || w === 7 || (ch >= 8 && w === 8))
+        : w % 4 === 3;
+    if (!double) return;
+    const live = this.enemies.filter((e) => !e.dead);
+    if (live.length === 0) return;
+    // Second group: the back half of this wave + one extra, a little tougher
+    const cut = Math.max(1, Math.ceil(live.length / 2));
+    const second = live.length >= 2 ? live.slice(cut) : [];
+    const template = live[live.length - 1];
+    const extra: CombatEnemy = { ...template, id: this.nextId++, st: undefined, enraged: undefined, bh: template.bh ? [...template.bh] : undefined };
+    second.push(extra);
+    for (const e of second) {
+      e.maxHp = Math.round(e.maxHp * 1.1);
+      e.hp = e.maxHp;
+    }
+    this.enemies = live.slice(0, cut);
+    this.reserveEnemies = second;
+    this.subWaveTotal = 2;
+  }
+
+  private bringReinforcements(): void {
+    const tr = this.save.lang === 'tr';
+    const slots = [332, 372, 412, 452];
+    this.enemies = this.enemies.filter((e) => !e.dead);
+    this.reserveEnemies.forEach((e, i) => {
+      e.homeX = slots[Math.min(slots.length - 1, i)];
+      e.x = e.homeX + 260 + i * 30;
+      e.dead = false;
+      e.deathAlpha = 1;
+      e.entering = true;
+      this.enemies.push(e);
+    });
+    this.reserveEnemies = [];
+    this.subWave = 2;
+    this.turn = 'enemy';
+    this.turnTimer = 99;
+    this.callbacks.onToast(tr ? 'TAKVİYE GELİYOR! (2/2)' : 'REINFORCEMENTS! (2/2)');
+    this.shakeMag = Math.max(this.shakeMag, 4);
+    audio.playPegPing();
+    this.emitHud(true);
+  }
+
   /** Anti-heal: enemies heal less when the hero has wound-inflicting cards. */
   private enemyHealMult(): number {
     return Math.max(0.1, 1 - this.stBoost.antiHeal);
@@ -5471,7 +5595,9 @@ export class OriginalCupEngine {
       gameMode: this.gameMode,
       screenFlashColor: this.screenFlashColor,
       parryCue: this.parryCue,
-      parryArmed: this.elapsedSec - this.parryTapAt <= 0.32,
+      parryArmed: this.parryArmedCue !== null,
+      parryFromX: this.parryFrom?.x ?? null,
+      parryFromY: this.parryFrom?.y ?? null,
     });
   }
 
@@ -5489,6 +5615,9 @@ export class OriginalCupEngine {
       maxStages: this.gameMode === 'chapters' ? STAGES_PER_CHAPTER : modeMaxStages(this.gameMode),
       gameMode: this.gameMode,
       waveKind: this.waveKind,
+      subWave: this.subWave,
+      subWaveTotal: this.subWaveTotal,
+      doubleWaves: this.getDoubleWaveList(),
       gold: this.save.gold,
       gems: this.save.gems,
       heroId: this.save.selectedHero,
