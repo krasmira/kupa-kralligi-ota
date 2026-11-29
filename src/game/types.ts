@@ -20,7 +20,7 @@ export type HeroId =
   | 'sorcerer'
   | 'witch';
 
-export type GameMode = 'chapters' | 'endless' | 'rush' | 'arena';
+export type GameMode = 'chapters' | 'endless' | 'rush' | 'arena' | 'tower' | 'worldboss';
 
 export type EnemyKind = 'goblin' | 'skeleton' | 'orc' | 'imp' | 'boss_troll' | 'boss_golem';
 
@@ -177,7 +177,20 @@ export interface SaveData {
   arenaTrophies?: number;
   arenaDay?: string;
   arenaPlays?: number;
-  /** Ascension tier per hero (0..2) */
+  /** Kule (tower): weekly progress */
+  towerWeek?: string;
+  towerCheckpoint?: number;
+  towerBest?: number;
+  towerAllBest?: number;
+  /** Dünya Boss'u (world boss) */
+  wbWeek?: string;
+  wbDay?: string;
+  wbPlays?: number;
+  wbDamage?: number;
+  wbLayers?: number;
+  wbBestHit?: number;
+  wbClaimed?: number[];
+  /** Ascension tier per hero (0..5) */
   ascension?: Partial<Record<HeroId, number>>;
   /** S-Stones for S-Gear imbuing */
   sStones?: number;
@@ -303,6 +316,10 @@ export interface CombatEnemy {
   rivalHero?: HeroId;
   /** Avenge stacks (+20% atk each) */
   enraged?: number;
+  /** World boss: health layers broken so far (undefined for every other foe) */
+  wbLayers?: number;
+  /** World boss: turns taken (it grows stronger every turn) */
+  wbTurns?: number;
 }
 
 export interface Projectile {
@@ -517,6 +534,8 @@ export interface HudSnapshot {
   subWaveTotal?: number;
   doubleWaves?: number[];
   gameMode?: GameMode;
+  /** Tower floor / world-boss damage line for the wave pill */
+  modeLabel?: string;
   waveKind?: 'normal' | 'mini' | 'boss';
   phase: GamePhase;
   introBeat: number;

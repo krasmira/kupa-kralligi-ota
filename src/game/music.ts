@@ -92,7 +92,7 @@ class MusicPlayer {
 
   /** Music for the screen the player is on. */
   playFor(inBattle: boolean, season: number): void {
-    const s = Math.max(1, Math.min(7, Math.floor(season) || 1));
+    const s = season >= 8 ? 3 : Math.max(1, Math.min(7, Math.floor(season) || 1));
     this.play(inBattle ? (`s${s}` as TrackId) : 'lobby');
   }
 

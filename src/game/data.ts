@@ -301,6 +301,16 @@ export const SEASONS: SeasonDef[] = [
     finalBossEn: 'Cevuto',
     tint: 'rgba(14,116,144,0.3)',
   },
+  {
+    season: 8,
+    nameTr: 'Kavurucu Çöl',
+    nameEn: 'Scorching Desert',
+    subBossTr: 'Kum Titanı',
+    subBossEn: 'Sand Titan',
+    finalBossTr: 'Altın Sfenks',
+    finalBossEn: 'Golden Sphinx',
+    tint: 'rgba(251,191,36,0.16)',
+  },
 ];
 
 export interface ChapterDef {
@@ -329,7 +339,7 @@ export function getSeasonBiome(chapter: number): {
     seasonChapter,
     isSeasonFinal: seasonChapter === CHAPTERS_PER_SEASON,
     // Legacy fallback palettes only exist for the first 5 biomes; reuse the closest one.
-    biomeIndex: seasonIdx < 5 ? seasonIdx : seasonIdx === 5 ? 0 : 1,
+    biomeIndex: seasonIdx < 5 ? seasonIdx : seasonIdx === 5 ? 0 : seasonIdx === 7 ? 2 : 1,
   };
 }
 
@@ -1999,6 +2009,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'ch45', icon: 'map', nameTr: 'Ateşten Geçen', nameEn: 'Through the Fire', descTr: '45 bölüm tamamla', descEn: 'Clear 45 chapters', target: 45, gemReward: 120, measure: clearedChapters },
   { id: 'ch75', icon: 'crown', nameTr: 'Ejder Avcısı', nameEn: 'Dragonslayer', descTr: '75 bölüm tamamla', descEn: 'Clear 75 chapters', target: 75, gemReward: 200, measure: clearedChapters },
   { id: 'ch105', icon: 'crown', nameTr: 'Krallığın Efsanesi', nameEn: 'Kingdom Legend', descTr: 'Tüm 105 bölümü tamamla', descEn: 'Clear all 105 chapters', target: 105, gemReward: 400, measure: clearedChapters },
+  { id: 'ch120', icon: 'crown', nameTr: 'Çölün Fatihi', nameEn: 'Desert Conqueror', descTr: 'Kavurucu Çöl’ü bitir (120. bölüm)', descEn: 'Finish the Scorching Desert (chapter 120)', target: 120, gemReward: 500, measure: clearedChapters },
   { id: 'heroes4', icon: 'sword', nameTr: 'Takım Kurucu', nameEn: 'Team Builder', descTr: '4 kahraman aç', descEn: 'Unlock 4 heroes', target: 4, gemReward: 50, measure: (s) => s.unlockedHeroes.length },
   { id: 'heroes8', icon: 'sword', nameTr: 'Kahramanlar Salonu', nameEn: 'Hall of Heroes', descTr: '8 kahraman aç', descEn: 'Unlock 8 heroes', target: 8, gemReward: 100, measure: (s) => s.unlockedHeroes.length },
   { id: 'heroes12', icon: 'crown', nameTr: 'Tam Kadro', nameEn: 'Full Roster', descTr: '14 kahramanın hepsini aç', descEn: 'Unlock all 14 heroes', target: 14, gemReward: 250, measure: (s) => s.unlockedHeroes.length },

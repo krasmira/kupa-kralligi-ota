@@ -11,6 +11,10 @@ import type { StatusBoosts } from './status';
 export interface AscTier {
   reqLevel: number;
   gems: number;
+  /** S-Stones also needed (star awakenings III-V) */
+  stones?: number;
+  /** Aura colour shown around the hero once reached */
+  aura?: string;
   nameTr: string;
   nameEn: string;
   descTr: string;
@@ -56,12 +60,31 @@ const T1_NAMES: Record<HeroId, [string, string]> = {
 export function getAscensionTiers(heroId: HeroId): AscTier[] {
   const t2 = TIER2[heroId];
   const n1 = T1_NAMES[heroId];
-  return [T1(n1[0], n1[1]), { reqLevel: 16, gems: 800, nameTr: t2.nameTr, nameEn: t2.nameEn, descTr: t2.descTr, descEn: t2.descEn }];
+  return [
+    T1(n1[0], n1[1]),
+    { reqLevel: 16, gems: 800, nameTr: t2.nameTr, nameEn: t2.nameEn, descTr: t2.descTr, descEn: t2.descEn },
+    ...STAR_TIERS,
+  ];
+}
+
+/** Star Awakenings (III-V): every hero, gems + S-Stones, big stat jumps and a new aura. */
+const STAR_TIERS: AscTier[] = [
+  { reqLevel: 25, gems: 1500, stones: 5, aura: '190, 120, 255', nameTr: '★ Yıldız Gücü', nameEn: '★ Star Power', descTr: 'Can ve saldırı toplam +%22, +%10 kritik şansı. Mor aura.', descEn: 'Total +22% HP and ATK, +10% crit chance. Purple aura.' },
+  { reqLevel: 35, gems: 2500, stones: 10, aura: '255, 90, 120', nameTr: '★★ Yıldız Zırhı', nameEn: '★★ Star Armor', descTr: 'Can ve saldırı toplam +%32, her dalga %15 kalkan, +%8 kaçınma. Kızıl aura.', descEn: 'Total +32% HP and ATK, 15% shield every wave, +8% dodge. Crimson aura.' },
+  { reqLevel: 50, gems: 4000, stones: 20, aura: '255, 245, 200', nameTr: '★★★ Efsane Formu', nameEn: '★★★ Legend Form', descTr: 'Can ve saldırı toplam +%45, koşu başına 1 kez ölümden dön, +%30 kritik hasarı. Işıltılı efsane aura.', descEn: 'Total +45% HP and ATK, cheat death once per run, +30% crit damage. Radiant legend aura.' },
+];
+
+export const MAX_ASCENSION = 5;
+
+/** RGB string of the aura for a tier (I-II keep the original blue / gold). */
+export function ascensionAuraRgb(tier: number): string {
+  if (tier >= 3) return STAR_TIERS[Math.min(2, tier - 3)].aura ?? '255, 196, 60';
+  return tier >= 2 ? '255, 196, 60' : '120, 200, 255';
 }
 
 /** Stat multiplier from ascension (applies to base HP & ATK). */
 export function ascensionStatMult(tier: number): number {
-  return tier >= 1 ? 1.12 : 1;
+  return tier >= 5 ? 1.45 : tier >= 4 ? 1.32 : tier >= 3 ? 1.22 : tier >= 1 ? 1.12 : 1;
 }
 
 /** Apply ascension run effects. */
@@ -75,6 +98,15 @@ export function applyAscension(heroId: HeroId, tier: number, b: RunBuild, s: Sta
     s.blind += heroId === 'dancer' || heroId === 'dark_knight' ? 0.08 : 0;
   }
   if (tier >= 2) TIER2[heroId].apply(b, s);
+  if (tier >= 3) b.critChance += 0.1;
+  if (tier >= 4) {
+    b.sk.waveShield += 0.15;
+    b.dodgeChance += 0.08;
+  }
+  if (tier >= 5) {
+    b.sk.cheatDeath += 1;
+    b.critMult += 0.3;
+  }
 }
 
 // ───────────────────────── Card stars & hero mastery ─────────────────────────

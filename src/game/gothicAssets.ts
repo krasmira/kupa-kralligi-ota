@@ -1,3 +1,4 @@
+import { drawDesertBiome } from './desertArt';
 import { drawFlags } from './drawFlags';
 import { drawBaked } from './filterCache';
 import type { CharacterDrawOpts } from './characters';
@@ -730,6 +731,7 @@ export function drawGothicBiomeMap(
   if (biome === 5 && !gothicAssets.get('hoard_bg')) return false;
   if (biome === 6 && !gothicAssets.get('mist_back')) return false;
   if (biome === 7 && !gothicAssets.get('uw_far')) return false;
+  if (biome > 8) return false;
 
   ctx.save();
   ctx.beginPath();
@@ -1243,6 +1245,11 @@ export function drawGothicBiomeMap(
     ctx.fillRect(0, cliffY + 8, stageW, Math.max(0, totalH - cliffY));
   }
 
+  // ── SEASON 8: KAVURUCU ÇÖL (procedural pixel desert: pyramids, ruins, cacti) ──
+  else if (biome === 8) {
+    drawDesertBiome(ctx, stageW, topY, groundY, totalH, scrollX, time, isLobby ? groundY + 56 : surfaceBottomY - 34);
+  }
+
   // ── SEASON 7: BATIK DENİZ (Underwater ruins + sunken ships on a sandy sea floor) ──
   else if (biome === 7) {
     const far = gothicAssets.get('uw_far')!;
@@ -1338,7 +1345,7 @@ export function drawGothicBiomeMap(
 
   // Atmospheric Weather Particles (Snow Ch2, Embers Ch3, Ghost Wisps Ch4, Gold Sparks Ch5)
   const moteColor =
-    biome === 2 ? '#FFFFFF' : biome === 3 ? '#FB923C' : biome === 4 ? '#C4B5FD' : biome === 6 ? '#E2E8F0' : biome === 7 ? '#A5F3FC' : '#FDE047';
+    biome === 2 ? '#FFFFFF' : biome === 3 ? '#FB923C' : biome === 4 ? '#C4B5FD' : biome === 6 ? '#E2E8F0' : biome === 7 ? '#A5F3FC' : biome === 8 ? '#FFE8B0' : '#FDE047';
   const moteCount = biome === 2 ? 28 : 20;
   for (let i = 0; i < moteCount; i++) {
     const mx = ((i * 71 + time * (biome === 2 ? -14 : 12 + (i % 4) * 5)) % (stageW + 20) + stageW + 20) % (stageW + 20) - 10;

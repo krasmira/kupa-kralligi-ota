@@ -1,12 +1,12 @@
 import { setBallSkin } from './renderer';
-import { ARENA_DAILY_TICKETS, RIVAL_NAMES, daySeed, modeMaxStages, pickRivalHero, todayKey } from './modes';
+import { ARENA_DAILY_TICKETS, RIVAL_NAMES, TOWER_MAX_FLOOR, WB_DAILY_TRIES, WB_TIERS, daySeed, modeMaxStages, pickRivalHero, todayKey, weekIndex, weekKey } from './modes';
 import { randomModifiers } from './modifiers';
 import { applyAscension, applySPerk, ascensionStatMult, canSImbue, cardStars, rollSPerk, S_STONE_COST, getAscensionTiers } from './progression';
 import { decorateEnemies, getChapterModifiers, has as hasBh, type ChapterModifier } from './modifiers';
 import { BLEED_MULT, HERO_STATUS, POISON_ATK_PER_STACK, ROOT_MULT, bleedThreshold, emptyBoosts, st, type StatusBoosts } from './status';
 import { ArcheryGame } from './archery';
 import { applyPetToBuild, getPet, petMaxHpMult, petWaveRegenPct } from './pets';
-import { pickSpecies, pickBoss, getSpecies, type CombatRole } from './species';
+import { BOSSES, pickSpecies, pickBoss, getSpecies, type CombatRole } from './species';
 import { audio } from './audio';
 import {
   CHAPTERS,
@@ -297,6 +297,11 @@ export class OriginalCupEngine {
   /** Which game mode the current run belongs to */
   private gameMode: GameMode = 'chapters';
   private modeSavedChapter: number | null = null;
+  /** Tower: floor this run started on, rewards paid this run */
+  private towerStart = 1;
+  private towerRunGold = 0;
+  private towerRunGems = 0;
+  private towerRunStones = 0;
   private modeBaseChapter = 1;
   private waveKind: 'normal' | 'mini' | 'boss' = 'normal';
   private modeResult: ModeResult | null = null;
@@ -870,6 +875,12 @@ export class OriginalCupEngine {
       }
       this.save.arenaPlays = (this.save.arenaPlays ?? 0) + 1;
     }
+    if (mode === 'worldboss') {
+      this.wbRollover();
+      if (this.getWorldBossTriesLeft() <= 0) return false;
+      this.save.wbPlays = (this.save.wbPlays ?? 0) + 1;
+    }
+    if (mode === 'tower') this.towerRollover();
     if (mode === 'rush' && this.save.rushDay !== todayKey()) {
       this.save.rushDay = todayKey();
       this.save.rushRunsToday = 0;
@@ -878,8 +889,17 @@ export class OriginalCupEngine {
     this.modeSavedChapter = this.save.chapter;
     this.gameMode = mode;
     this.modeResult = null;
-    this.modeBaseChapter = Math.max(1, Math.min(CHAPTERS.length, this.save.bestChapter - (mode === 'endless' ? 3 : 2)));
+    this.modeBaseChapter = Math.max(1, Math.min(CHAPTERS.length, this.save.bestChapter - (mode === 'endless' || mode === 'tower' ? 3 : mode === 'worldboss' ? 0 : 2)));
     this.modeModifiers = mode === 'rush' ? randomModifiers(daySeed(), 1) : [];
+    if (mode === 'tower') {
+      this.towerStart = Math.max(1, Math.min(TOWER_MAX_FLOOR, this.save.towerCheckpoint ?? 1));
+      this.towerRunGold = 0;
+      this.towerRunGems = 0;
+      this.towerRunStones = 0;
+      // Higher checkpoints start with the rules those floors would have collected
+      const extra = Math.floor((this.towerStart - 1) / 10);
+      if (extra > 0) this.modeModifiers = randomModifiers(weekIndex() * 13 + 5, Math.min(3, extra));
+    }
     this.startRun(this.modeBaseChapter);
     return true;
   }
@@ -1111,6 +1131,12 @@ export class OriginalCupEngine {
     this.meleeDashPhase = 'none';
     this.meleeAttackerId = null;
 
+    if (this.gameMode === 'worldboss') {
+      this.waveKind = 'boss';
+      this.spawnWorldBoss();
+      this.emitHud(true);
+      return;
+    }
     if (this.gameMode === 'arena') {
       this.waveKind = 'boss';
       this.spawnArenaRival(stageNum);
@@ -1236,8 +1262,9 @@ export class OriginalCupEngine {
     const tiers = getAscensionTiers(heroId);
     const next = tiers[cur];
     if (!next) return false;
-    if ((this.save.heroLevels[heroId] ?? 1) < next.reqLevel || this.save.gems < next.gems) return false;
+    if ((this.save.heroLevels[heroId] ?? 1) < next.reqLevel || this.save.gems < next.gems || (this.save.sStones ?? 0) < (next.stones ?? 0)) return false;
     this.save.gems -= next.gems;
+    this.save.sStones = (this.save.sStones ?? 0) - (next.stones ?? 0);
     if (!this.save.ascension) this.save.ascension = {};
     this.save.ascension[heroId] = cur + 1;
     this.persist();
@@ -1275,6 +1302,20 @@ export class OriginalCupEngine {
         }
       } else this.callbacks.onToast(tr ? `DALGA ${wave}` : `WAVE ${wave}`);
       return w;
+    }
+    if (this.gameMode === 'tower') {
+      const floor = this.towerStart + wave - 1;
+      this.save.chapter = Math.min(CHAPTERS.length, this.modeBaseChapter + Math.floor((floor - 1) / 5));
+      if (floor % 10 === 1 && floor > 1 && wave > 1) {
+        const add = randomModifiers(weekIndex() * 13 + floor, 3).find((m) => !this.mods.includes(m));
+        if (add) this.mods = [...this.mods, add];
+      }
+      if (floor % 5 === 1 && wave > 1) {
+        const heal = Math.round(this.heroMaxHp * 0.3);
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + heal);
+      }
+      this.callbacks.onToast(floor % 5 === 0 ? (tr ? `KAT ${floor} · BOSS!` : `FLOOR ${floor} · BOSS!`) : tr ? `KAT ${floor}` : `FLOOR ${floor}`);
+      return floor % 5 === 0 ? (floor % 10 === 0 ? 10 : 5) : [2, 3, 4, 6, 8][(floor - 1) % 5];
     }
     if (this.gameMode === 'rush') {
       const block = Math.floor((wave - 1) / 5);
@@ -1329,6 +1370,137 @@ export class OriginalCupEngine {
     this.callbacks.onToast(tr ? `TUR ${round}/3 · ${name[0]} (${HEROES[rival].nameTr})` : `ROUND ${round}/3 · ${name[1]} (${HEROES[rival].nameEn})`);
   }
 
+  /** Last world-boss attempt (for the cloud leaderboard). */
+  lastWbHit: { damage: number; layers: number } | null = null;
+
+  private towerRollover(): void {
+    const wk = weekKey();
+    if (this.save.towerWeek !== wk) {
+      this.save.towerWeek = wk;
+      this.save.towerCheckpoint = 1;
+      this.save.towerBest = 0;
+    }
+  }
+
+  private wbRollover(): void {
+    const wk = weekKey();
+    if (this.save.wbWeek !== wk) {
+      this.save.wbWeek = wk;
+      this.save.wbDamage = 0;
+      this.save.wbLayers = 0;
+      this.save.wbClaimed = [];
+    }
+    if (this.save.wbDay !== todayKey()) {
+      this.save.wbDay = todayKey();
+      this.save.wbPlays = 0;
+    }
+  }
+
+  getWorldBossTriesLeft(): number {
+    if (this.save.wbDay !== todayKey()) return WB_DAILY_TRIES;
+    return Math.max(0, WB_DAILY_TRIES - (this.save.wbPlays ?? 0));
+  }
+
+  /** This week's world boss species. */
+  getWorldBossSpecies(): (typeof BOSSES)[number] {
+    const finals = BOSSES.filter((b) => b.slot === 'final');
+    return finals[weekIndex() % finals.length];
+  }
+
+  /** Weekly world-boss state for the UI (rolls the week over if needed). */
+  getWorldBossInfo(): { damage: number; layers: number; best: number; tries: number; claimed: number[] } {
+    this.wbRollover();
+    return {
+      damage: this.save.wbDamage ?? 0,
+      layers: this.save.wbLayers ?? 0,
+      best: this.save.wbBestHit ?? 0,
+      tries: this.getWorldBossTriesLeft(),
+      claimed: this.save.wbClaimed ?? [],
+    };
+  }
+
+  claimWorldBossTier(i: number): boolean {
+    this.wbRollover();
+    const t = WB_TIERS[i];
+    if (!t || (this.save.wbClaimed ?? []).includes(i) || (this.save.wbLayers ?? 0) < t.layers) return false;
+    this.save.wbClaimed = [...(this.save.wbClaimed ?? []), i];
+    this.save.gold += t.gold;
+    this.save.gems += t.gems;
+    this.save.sStones = (this.save.sStones ?? 0) + t.stones;
+    this.persist();
+    audio.playFanfare();
+    this.emitHud(true);
+    return true;
+  }
+
+  getTowerInfo(): { checkpoint: number; best: number; allBest: number } {
+    this.towerRollover();
+    return { checkpoint: this.save.towerCheckpoint ?? 1, best: this.save.towerBest ?? 0, allBest: this.save.towerAllBest ?? 0 };
+  }
+
+  /** A tower floor fell: pay first-clear-this-week rewards and move the checkpoint on boss floors. */
+  private onTowerFloorCleared(floor: number): void {
+    if (floor > (this.save.towerBest ?? 0)) {
+      this.save.towerBest = floor;
+      const gm = this.getGoldMultiplier();
+      const boss = floor % 5 === 0;
+      const gold = Math.round((60 + floor * 30) * (boss ? 3 : 1) * gm);
+      const gems = boss ? 10 + Math.floor(floor / 2) : 0;
+      const stones = floor % 10 === 0 ? 1 + Math.floor(floor / 30) : 0;
+      this.save.gold += gold;
+      this.save.gems += gems;
+      this.save.sStones = (this.save.sStones ?? 0) + stones;
+      this.towerRunGold += gold;
+      this.towerRunGems += gems;
+      this.towerRunStones += stones;
+      this.runGoldEarned += gold;
+      this.runGemsEarned += gems;
+    }
+    if (floor % 5 === 0) {
+      this.save.towerCheckpoint = Math.max(this.save.towerCheckpoint ?? 1, Math.min(TOWER_MAX_FLOOR, floor + 1));
+      const tr = this.save.lang === 'tr';
+      this.callbacks.onToast(tr ? `Kayıt noktası: Kat ${floor + 1}` : `Checkpoint: Floor ${floor + 1}`);
+    }
+    this.persist();
+  }
+
+  /** The week's giant: one huge foe with layered health that never dies. */
+  private spawnWorldBoss(): void {
+    const tr = this.save.lang === 'tr';
+    const bsp = this.getWorldBossSpecies();
+    // Scaled to the player's own power (like the arena): every layer takes ~14 solid hits,
+    // and it starts at ~8% of your health per blow — then grows every turn and every layer.
+    const base = this.computeHeroBaseStats(this.save.selectedHero);
+    const heroAtk = Math.max(5, base.atk * this.build.atkMult);
+    const hp = Math.round(heroAtk * 14 * bsp.hpMult);
+    this.enemies.push({
+      id: this.nextId++,
+      kind: 'boss_golem',
+      speciesId: bsp.id,
+      isBoss: true,
+      nameTr: bsp.nameTr,
+      nameEn: bsp.nameEn,
+      x: 332 + 215,
+      homeX: 332,
+      y: GROUND_Y + 20,
+      hp,
+      maxHp: hp,
+      atk: Math.max(4, Math.round(this.heroMaxHp * 0.06 * bsp.atkMult)),
+      scale: 1.75 * bsp.scaleMult,
+      ranged: false,
+      frozen: false,
+      burning: 0,
+      hitFlash: 0,
+      attackAnim: 0,
+      walkPhase: 0,
+      dead: false,
+      deathAlpha: 1,
+      wbLayers: 0,
+      wbTurns: 0,
+    });
+    this.callbacks.onToast(tr ? `DÜNYA BOSS'U: ${bsp.nameTr}! Gücün yettiğince vur!` : `WORLD BOSS: ${bsp.nameEn}! Hit as hard as you can!`);
+  }
+
   /** End of a special-mode run: record, rewards, leagues. */
   private finishMode(win: boolean): void {
     const mode = this.gameMode;
@@ -1357,6 +1529,30 @@ export class OriginalCupEngine {
       this.save.rushRunsToday = (this.save.rushRunsToday ?? 0) + 1;
       record = score > (this.save.rushBest ?? 0);
       if (record) this.save.rushBest = score;
+    } else if (mode === 'tower') {
+      const cleared = win ? this.stage : Math.max(0, this.stage - 1);
+      score = this.towerStart + cleared - 1;
+      record = score > (this.save.towerAllBest ?? 0);
+      if (record) this.save.towerAllBest = score;
+      // Floor rewards were paid as each floor fell; report them here
+      this.modeResult = { mode, win, score, gold: this.towerRunGold, gems: this.towerRunGems, stones: this.towerRunStones, trophies: 0, record };
+      this.phase = win ? 'chapter_clear' : 'defeat';
+      this.persist();
+      if (win) audio.playFanfare();
+      this.emitHud(true);
+      return;
+    } else if (mode === 'worldboss') {
+      const boss = this.enemies.find((e) => e.wbLayers !== undefined);
+      const layers = boss?.wbLayers ?? 0;
+      const dmg = boss ? Math.round(layers * boss.maxHp + Math.max(0, boss.maxHp - Math.max(0, boss.hp))) : 0;
+      score = dmg;
+      record = dmg > (this.save.wbBestHit ?? 0);
+      if (record) this.save.wbBestHit = dmg;
+      this.save.wbDamage = (this.save.wbDamage ?? 0) + dmg;
+      this.save.wbLayers = (this.save.wbLayers ?? 0) + layers;
+      gold = Math.round((200 + layers * 180) * gm);
+      gems = 5 + layers * 4;
+      this.lastWbHit = { damage: dmg, layers };
     } else if (mode === 'arena') {
       score = win ? 3 : Math.max(0, this.stage - 1);
       trophies = win ? 30 : -15;
@@ -1438,6 +1634,7 @@ export class OriginalCupEngine {
     let m = 1;
     for (const o of this.enemies) if (o !== e && !o.dead && hasBh(o, 'aura')) m += 0.2;
     if (e.enraged) m += 0.2 * e.enraged;
+    if (e.wbLayers !== undefined) m += e.wbLayers * 0.25 + (e.wbTurns ?? 0) * 0.08;
     if (hasBh(e, 'frenzy') && e.hp < e.maxHp * 0.4) m += 0.4;
     return Math.max(1, Math.round(e.atk * m));
   }
@@ -3506,6 +3703,13 @@ export class OriginalCupEngine {
     if (aliveEnemies.length === 0 && this.projectiles.length === 0 && this.droppedBalls.length === 0) {
       if (this.gameMode !== 'chapters') {
         const max = modeMaxStages(this.gameMode);
+        if (this.gameMode === 'tower') {
+          const floor = this.towerStart + this.stage - 1;
+          this.onTowerFloorCleared(floor);
+          if (floor >= TOWER_MAX_FLOOR) this.finishMode(true);
+          else this.finishWaveRewards();
+          return;
+        }
         if (max > 0 && this.stage >= max) this.finishMode(true);
         else this.finishWaveRewards();
         return;
@@ -3764,6 +3968,7 @@ export class OriginalCupEngine {
               });
             }
           }
+          if (attacker.wbLayers !== undefined) attacker.wbTurns = (attacker.wbTurns ?? 0) + 1;
           // Regenerating species heal a little at the start of their turn
           if (!attacker.dead && getSpecies(attacker.speciesId)?.trait === 'regen' && attacker.hp < attacker.maxHp) {
             const heal = Math.max(0, Math.round(attacker.maxHp * 0.06 * this.enemyHealMult()));
@@ -4139,6 +4344,24 @@ export class OriginalCupEngine {
 
   private killEnemy(enemy: CombatEnemy): void {
     if (enemy.dead) return;
+    if (enemy.wbLayers !== undefined && this.heroHp > 0) {
+      // World boss never falls: a health layer breaks and the next one fills in, angrier
+      enemy.wbLayers += 1;
+      enemy.hp = enemy.maxHp;
+      enemy.burning = 0;
+      enemy.frozen = false;
+      this.shakeMag = Math.max(this.shakeMag, 10);
+      this.hitStopTimer = Math.max(this.hitStopTimer, 0.1);
+      this.spawnRing(enemy.x, enemy.y - 40, '#FACC15', 110, 0.45);
+      this.spawnSparks(enemy.x, enemy.y - 40, '#FDE047', 22, 320);
+      this.flashScreen(0.35);
+      const tr = this.save.lang === 'tr';
+      this.callbacks.onToast(tr ? `KATMAN ${enemy.wbLayers} KIRILDI! Boss öfkeleniyor!` : `LAYER ${enemy.wbLayers} BROKEN! The boss grows angrier!`);
+      audio.playFanfare();
+      void haptics.heavy();
+      this.emitHud(true);
+      return;
+    }
     enemy.dead = true;
     this.onEnemyDeathBehaviours(enemy);
     // Death puff: dust kicked up at the feet + a soft shockwave (medium tier)
@@ -5296,7 +5519,7 @@ export class OriginalCupEngine {
   private maybeRollWaveEvent(): void {
     this.pendingEvent = null;
     // Not before the first wave, not right before the boss
-    if (this.gameMode === 'arena' || this.stage < 2 || (this.gameMode === 'chapters' && this.stage >= STAGES_PER_CHAPTER - 1) || Math.random() > 0.3) return;
+    if (this.gameMode === 'arena' || this.gameMode === 'worldboss' || this.stage < 2 || (this.gameMode === 'chapters' && this.stage >= STAGES_PER_CHAPTER - 1) || Math.random() > 0.3) return;
     const r = Math.random();
     const kind: WaveEventKind = r < 0.42 ? 'chest' : r < 0.7 ? 'trap' : 'merchant';
     const ev: WaveEvent =
@@ -5601,6 +5824,22 @@ export class OriginalCupEngine {
     });
   }
 
+  private getModeLabel(): string | undefined {
+    const tr = this.save.lang === 'tr';
+    if (this.gameMode === 'tower') {
+      const floor = this.towerStart + Math.max(1, this.stage) - 1 + (this.phase === 'shop' ? 1 : 0);
+      return tr ? `KAT ${Math.min(TOWER_MAX_FLOOR, floor)}/${TOWER_MAX_FLOOR}` : `FLOOR ${Math.min(TOWER_MAX_FLOOR, floor)}/${TOWER_MAX_FLOOR}`;
+    }
+    if (this.gameMode === 'worldboss') {
+      const b = this.enemies.find((e) => e.wbLayers !== undefined);
+      if (!b) return tr ? 'DÜNYA BOSS’U' : 'WORLD BOSS';
+      const dmg = Math.round((b.wbLayers ?? 0) * b.maxHp + Math.max(0, b.maxHp - Math.max(0, b.hp)));
+      const f = dmg >= 1e6 ? `${(dmg / 1e6).toFixed(2)}M` : dmg >= 1e3 ? `${(dmg / 1e3).toFixed(1)}K` : String(dmg);
+      return tr ? `HASAR ${f}` : `DMG ${f}`;
+    }
+    return undefined;
+  }
+
   getHudSnapshot(): HudSnapshot {
     const base = this.computeHeroBaseStats(this.save.selectedHero);
     const activeBoss = this.enemies.find((e) => e.isBoss && !e.dead) ?? null;
@@ -5614,6 +5853,7 @@ export class OriginalCupEngine {
       stage: this.stage,
       maxStages: this.gameMode === 'chapters' ? STAGES_PER_CHAPTER : modeMaxStages(this.gameMode),
       gameMode: this.gameMode,
+      modeLabel: this.getModeLabel(),
       waveKind: this.waveKind,
       subWave: this.subWave,
       subWaveTotal: this.subWaveTotal,

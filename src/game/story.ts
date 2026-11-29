@@ -335,9 +335,18 @@ const CHAPTER_STORIES: Record<number, ChapterStory> = {
       speaker: 'princess',
       nameTr: 'Prenses Alana',
       nameEn: 'Princess Alana',
-      textTr: 'Kupa Krallığı sonsuza dek özgür! Sen gerçek bir efsanesin!',
-      textEn: 'Cup Kingdom is free forever! You are a true legend!',
+      textTr: 'Hazine kurtuldu! Ama... ufukta kum fırtınası var. Bir kervan beni yine kaçırıyor!',
+      textEn: 'The treasure is saved! But... a sandstorm on the horizon. A caravan is taking me again!',
     },
+  },
+  8: {
+    intro: [
+      { speaker: 'princess', nameTr: 'Prenses Alana', nameEn: 'Princess Alana', textTr: 'Kavurucu Çöl... Altın Sfenks beni piramidine götürüyor!', textEn: 'The Scorching Desert... the Golden Sphinx is taking me to its pyramid!' },
+      { speaker: 'hero', nameTr: 'Kahraman', nameEn: 'Hero', textTr: 'Kum, akrep, sıcak... Hiçbiri beni durduramaz.', textEn: 'Sand, scorpions, heat... none of it can stop me.' },
+      { speaker: 'princess', nameTr: 'Prenses Alana', nameEn: 'Princess Alana', textTr: 'Suyunu yanına al! Bu yol çok uzun!', textEn: 'Bring water! This road is very long!' },
+    ],
+    bossWarn: { speaker: 'princess', nameTr: 'Prenses Alana', nameEn: 'Princess Alana', textTr: 'Kumlar yükseliyor! Altın Sfenks uyandı!', textEn: 'The sands are rising! The Golden Sphinx has awoken!' },
+    victory: { speaker: 'princess', nameTr: 'Prenses Alana', nameEn: 'Princess Alana', textTr: 'Sfenks taşa döndü! Kupa Krallığı sonsuza dek özgür! Sen gerçek bir efsanesin!', textEn: 'The Sphinx turned to stone! Cup Kingdom is free forever! You are a true legend!' },
   },
 };
 

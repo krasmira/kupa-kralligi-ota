@@ -1,5 +1,6 @@
 import { BALL_SKINS } from './game/renderer';
-import { ARENA_LEAGUES, ARENA_DAILY_TICKETS, ENDLESS_LEAGUES, MODE_LIST, leagueFor } from './game/modes';
+import { ARENA_LEAGUES, ARENA_DAILY_TICKETS, ENDLESS_LEAGUES, MODE_LIST, TOWER_MAX_FLOOR, WB_DAILY_TRIES, WB_GLOBAL_LAYERS, WB_TIERS, leagueFor, msToWeekEnd, weekKey } from './game/modes';
+import { fetchWorldBossBoard, submitWorldBossHit } from './game/worldBossCloud';
 import { MASTERY_PERKS, S_STONE_COST, canSImbue, cardStars, getAscensionTiers, getSPerk } from './game/progression';
 import { getChapterModifiers } from './game/modifiers';
 import { HERO_STATUS } from './game/status';
@@ -1033,7 +1034,7 @@ function renderPlayTab(): void {
   const diffTr = ch.isSeasonFinal ? 'SEZON FİNALİ' : ch.seasonChapter <= 5 ? 'KOLAY' : ch.seasonChapter <= 10 ? 'ORTA' : 'ZOR';
   const diffEn = ch.isSeasonFinal ? 'SEASON FINAL' : ch.seasonChapter <= 5 ? 'EASY' : ch.seasonChapter <= 10 ? 'MEDIUM' : 'HARD';
   lobbyDiffLabel.textContent = lang === 'tr' ? diffTr : diffEn;
-  lobbyDiffLabel.style.color = ch.isSeasonFinal ? '#FACC15' : ch.season === 1 ? '#4ADE80' : ch.season === 2 ? '#7DD3FC' : ch.season === 3 ? '#FB923C' : ch.season === 4 ? '#C084FC' : ch.season === 6 ? '#CBD5E1' : ch.season === 7 ? '#22D3EE' : '#FACC15';
+  lobbyDiffLabel.style.color = ch.isSeasonFinal ? '#FACC15' : ch.season === 1 ? '#4ADE80' : ch.season === 2 ? '#7DD3FC' : ch.season === 3 ? '#FB923C' : ch.season === 4 ? '#C084FC' : ch.season === 6 ? '#CBD5E1' : ch.season === 7 ? '#22D3EE' : ch.season === 8 ? '#FBBF24' : '#FACC15';
   {
     const rulesEl = document.getElementById('lobbyChapRules');
     if (rulesEl) {
@@ -1326,17 +1327,17 @@ function renderHeroesScreen(): void {
     .map((t, i) => {
       const done = ascTier > i;
       const isNext = ascTier === i;
-      const ready = isNext && unlocked && heroLv >= t.reqLevel && save.gems >= t.gems;
+      const ready = isNext && unlocked && heroLv >= t.reqLevel && save.gems >= t.gems && (save.sStones ?? 0) >= (t.stones ?? 0);
       const status = done
         ? `<span class="asc-done">${lang === 'tr' ? 'UYANDI' : 'AWAKENED'}</span>`
         : isNext
-          ? `<button type="button" class="asc-btn" data-asc="${i}" ${ready ? '' : 'disabled'}>${iconSvg('gem', 'g-ico g-ico--sm')} ${t.gems}</button>`
+          ? `<button type="button" class="asc-btn" data-asc="${i}" ${ready ? '' : 'disabled'}>${iconSvg('gem', 'g-ico g-ico--sm')} ${t.gems}${t.stones ? ` · S ${t.stones}` : ''}</button>`
           : `<span class="asc-lock">🔒</span>`;
       return `<div class="asc-row${done ? ' is-done' : ''}">
-        <div class="asc-badge">${i === 0 ? 'I' : 'II'}</div>
+        <div class="asc-badge${i >= 2 ? ' asc-badge--star' : ''}"${t.aura ? ` style="--asc-rgb:${t.aura}"` : ''}>${['I', 'II', 'III', 'IV', 'V'][i]}</div>
         <div class="asc-text"><strong>${lang === 'tr' ? t.nameTr : t.nameEn}</strong>
           <span>${lang === 'tr' ? t.descTr : t.descEn}</span>
-          <em>${lang === 'tr' ? `Gerekli: Kahraman Sv.${t.reqLevel}` : `Requires hero Lv.${t.reqLevel}`}</em></div>
+          <em>${lang === 'tr' ? `Gerekli: Kahraman Sv.${t.reqLevel}${t.stones ? ` · ${t.stones} S-Taşı` : ''}` : `Requires hero Lv.${t.reqLevel}${t.stones ? ` · ${t.stones} S-Stones` : ''}`}</em></div>
         ${status}
       </div>`;
     })
@@ -2052,10 +2053,12 @@ function syncHud(hud: HudSnapshot): void {
     if (hud.gameMode === 'endless') label = tr ? `DALGA ${displayWave}` : `WAVE ${displayWave}`;
     else if (hud.gameMode === 'rush') label = tr ? `AŞAMA ${Math.ceil(displayWave / 5)} · ${((displayWave - 1) % 5) + 1}/5` : `STAGE ${Math.ceil(displayWave / 5)} · ${((displayWave - 1) % 5) + 1}/5`;
     else if (hud.gameMode === 'arena') label = tr ? `TUR ${displayWave}/3` : `ROUND ${displayWave}/3`;
+    else if (hud.modeLabel) label = hud.modeLabel;
     if (hud.subWaveTotal && hud.subWaveTotal > 1 && hud.phase !== 'shop') label += ` · ${hud.subWave ?? 1}/2`;
     setTextIfChanged(stagePill, label);
   }
-  const pct = Math.max(8, Math.min(100, Math.round((displayWave / hud.maxStages) * 100)));
+  const towerFloor = hud.gameMode === 'tower' && hud.modeLabel ? Number((hud.modeLabel.match(/\d+/) ?? ['0'])[0]) : 0;
+  const pct = hud.gameMode === 'worldboss' ? 100 : towerFloor ? Math.max(8, Math.round((towerFloor / TOWER_MAX_FLOOR) * 100)) : Math.max(8, Math.min(100, Math.round((displayWave / hud.maxStages) * 100)));
   waveProgressFill.style.width = `${pct}%`;
   wavePointer.style.left = `${pct}%`;
   renderWaveSegments(hud, displayWave);
@@ -4821,7 +4824,7 @@ window.setInterval(() => {
 })();
 // ───────────────────────── Gem revive, profile, ball skins, mailbox, patch notes ─────────────────────────
 const GEM_REVIVE_COST = 60;
-const PATCH_ID = '2026-11-modes';
+const PATCH_ID = '2026-12-tower';
 
 interface MailDef {
   id: string;
@@ -4833,6 +4836,7 @@ interface MailDef {
 }
 const MAILS: MailDef[] = [
   { id: 'welcome', tr: ['Kupa Krallığı’na hoş geldin!', 'Prenses Alana’yı kurtarma yolunda bol şans kahraman. Küçük bir hediye bıraktık.'], en: ['Welcome to Cup Kingdom!', 'Good luck rescuing Princess Alana, hero. Here is a small gift.'], gold: 500, gems: 50, stones: 0 },
+  { id: 'tower-launch', tr: ['Kule, Dünya Boss’u ve Çöl!', 'Kahramanlar Kulesi ve Dünya Boss’u açıldı, Kavurucu Çöl seni bekliyor. Yıldız Uyanışı için S-Taşları bizden.'], en: ['Tower, World Boss and the Desert!', 'The Tower of Heroes and World Boss are live, and the Scorching Desert awaits. S-Stones for Star Awakening are on us.'], gold: 2000, gems: 150, stones: 5 },
   { id: 'modes-launch', tr: ['Yeni modlar geldi!', 'Sonsuz Dalga, Savaş Koşusu ve Meclis Arenası açıldı. Uyanış ve S-Ekipman için ilk S-Taşların bizden.'], en: ['New modes are here!', 'Endless Waves, Battle Rush and the Council Arena are live. Your first S-Stones for Ascension and S-Gear are on us.'], gold: 0, gems: 100, stones: 3 },
 ];
 
@@ -4937,8 +4941,8 @@ function maybeShowPatchNotes(): void {
   if (save.seenPatch === PATCH_ID) return;
   const tr = save.lang !== 'en';
   const notes = tr
-    ? ['Kahramanlara özel durum etkileri: kanama, zehir, donma, sersemletme, körlük, kök', 'Bölüm kuralları ve yeni düşman davranışları', 'Her bölüme özel hikâye ve boss konuşmaları', 'Uyanış, kart yıldızları ve S-Ekipman', 'Yeni modlar: Sonsuz Dalga, Savaş Koşusu, Meclis Arenası', 'Posta kutusu, profil, top görünümleri, elmasla diriliş']
-    : ['Hero status effects: bleed, poison, freeze, stun, blind, root', 'Chapter rules and new enemy behaviours', 'Unique story and boss banter for every chapter', 'Ascension, card stars and S-Gear', 'New modes: Endless Waves, Battle Rush, Council Arena', 'Mailbox, profile, ball skins, gem revive'];
+    ? ['Kahramanlar Kulesi: 60 kat, her 5 katta boss ve kayıt noktası, her pazartesi sıfırlanır', 'Dünya Boss’u: tüm krallık aynı dev boss’a vuruyor, haftalık sandıklar ve sıralama', 'Yıldız Uyanışı: kahramanlara III, IV ve V. uyanış, yeni auralar', 'Yeni bölge: Kavurucu Çöl (Sezon 8) — piramitler, mumyalar, Altın Sfenks']
+    : ['Tower of Heroes: 60 floors, a boss and checkpoint every 5, resets every Monday', 'World Boss: the whole kingdom fights one giant, weekly chests and ranking', 'Star Awakening: tiers III, IV and V for every hero, new auras', 'New region: Scorching Desert (Season 8) — pyramids, mummies, the Golden Sphinx'];
   const layer = document.createElement('div');
   layer.id = 'patchLayer';
   layer.className = 'mode-layer';
@@ -5005,16 +5009,24 @@ function openModesPicker(): void {
     } else if (m.id === 'rush') {
       const today = save.rushDay === new Date().getFullYear() + '-' + (new Date().getMonth() + 1) + '-' + new Date().getDate() ? (save.rushRunsToday ?? 0) : 0;
       stat = `<span class="mode-stat">${tr ? 'Rekor' : 'Best'}: <b>${save.rushBest ?? 0}/25</b> · ${today === 0 ? (tr ? 'Günlük tam ödül hazır!' : 'Full daily reward ready!') : tr ? 'Bugün oynandı (ödül %25)' : 'Played today (25% reward)'}</span>`;
+    } else if (m.id === 'tower') {
+      const ti = engine.getTowerInfo();
+      stat = `<span class="mode-stat">${tr ? 'Kayıt' : 'Checkpoint'}: <b>${tr ? 'Kat' : 'Floor'} ${ti.checkpoint}</b> · ${tr ? 'Bu hafta' : 'This week'} <b>${ti.best}/${TOWER_MAX_FLOOR}</b> · ${tr ? 'Rekor' : 'Best'} <b>${ti.allBest}</b></span>`;
+    } else if (m.id === 'worldboss') {
+      const wi = engine.getWorldBossInfo();
+      const boss = engine.getWorldBossSpecies();
+      stat = `<span class="mode-stat">${tr ? 'Bu haftanın boss’u' : 'This week'}: <b style="color:#FDE047">${tr ? boss.nameTr : boss.nameEn}</b> · ${tr ? 'Deneme' : 'Tries'} <b>${wi.tries}/${WB_DAILY_TRIES}</b> · ${tr ? 'Katman' : 'Layers'} <b>${wi.layers}</b></span>`;
     } else {
       const tro = save.arenaTrophies ?? 0;
       const lg = leagueFor(ARENA_LEAGUES, tro);
       stat = `<span class="mode-stat">🏆 <b>${tro}</b> · <b style="color:${lg.color}">${tr ? lg.tr : lg.en}</b> · ${tr ? 'Bilet' : 'Tickets'} ${engine.getArenaTicketsLeft()}/${ARENA_DAILY_TICKETS}</span>`;
     }
-    const can = !locked && (m.id !== 'arena' || engine.getArenaTicketsLeft() > 0);
+    const can = !locked && (m.id !== 'arena' || engine.getArenaTicketsLeft() > 0) && (m.id !== 'worldboss' || engine.getWorldBossInfo().tries > 0);
+    const extra = m.id === 'worldboss' && !locked ? `<button type="button" class="mode-go mode-go--alt" data-wbpanel="1">${tr ? 'Sandıklar & Sıralama' : 'Chests & Ranking'}</button>` : '';
     return `<div class="mode-card mode-card--${m.id}${locked ? ' is-locked' : ''}">
       <div class="mode-card-head"><strong>${tr ? m.tr : m.en}</strong>${stat}</div>
       <p>${tr ? m.descTr : m.descEn}</p>
-      <button type="button" class="mode-go" data-mode="${m.id}" ${can ? '' : 'disabled'}>${locked ? (tr ? `Bölüm ${m.unlockChapter}’te açılır` : `Unlocks at chapter ${m.unlockChapter}`) : tr ? 'BAŞLA' : 'START'}</button>
+      <div class="mode-btns"><button type="button" class="mode-go" data-mode="${m.id}" ${can ? '' : 'disabled'}>${locked ? (tr ? `Bölüm ${m.unlockChapter}’te açılır` : `Unlocks at chapter ${m.unlockChapter}`) : m.id === 'tower' ? (tr ? `KAT ${engine.getTowerInfo().checkpoint}’DEN TIRMAN` : `CLIMB FROM ${engine.getTowerInfo().checkpoint}`) : tr ? 'BAŞLA' : 'START'}</button>${extra}</div>
     </div>`;
   }).join('');
   layer.innerHTML = `<div class="mode-sheet">
@@ -5027,16 +5039,103 @@ function openModesPicker(): void {
   layer.addEventListener('click', (e) => {
     if (e.target === layer) closeModeLayer('modesLayer');
   });
-  layer.querySelectorAll<HTMLButtonElement>('.mode-go').forEach((b) =>
+  layer.querySelector('[data-wbpanel]')?.addEventListener('click', () => {
+    closeModeLayer('modesLayer');
+    openWorldBossPanel();
+  });
+  layer.querySelectorAll<HTMLButtonElement>('.mode-go[data-mode]').forEach((b) =>
     b.addEventListener('click', () => {
-      const mode = b.dataset.mode as 'endless' | 'rush' | 'arena';
+      const mode = b.dataset.mode as ModeId;
       closeModeLayer('modesLayer');
       startModeFromLobby(mode);
     }),
   );
 }
 
-function startModeFromLobby(mode: 'endless' | 'rush' | 'arena'): void {
+type ModeId = 'endless' | 'rush' | 'arena' | 'tower' | 'worldboss';
+
+function formatWbTime(ms: number, tr: boolean): string {
+  const h = Math.floor(ms / 3600000);
+  const d = Math.floor(h / 24);
+  return d > 0 ? (tr ? `${d}g ${h % 24}s` : `${d}d ${h % 24}h`) : tr ? `${h}s ${Math.floor((ms % 3600000) / 60000)}dk` : `${h}h ${Math.floor((ms % 3600000) / 60000)}m`;
+}
+
+function openWorldBossPanel(): void {
+  closeModeLayer('wbLayer');
+  const save = engine.getSave();
+  const tr = save.lang !== 'en';
+  const wi = engine.getWorldBossInfo();
+  const boss = engine.getWorldBossSpecies();
+  const layer = document.createElement('div');
+  layer.id = 'wbLayer';
+  layer.className = 'mode-layer';
+  const chests = WB_TIERS.map((t, i) => {
+    const got = wi.claimed.includes(i);
+    const ready = !got && wi.layers >= t.layers;
+    const pct = Math.min(100, Math.round((wi.layers / t.layers) * 100));
+    return `<div class="wb-chest${got ? ' is-got' : ready ? ' is-ready' : ''}">
+      <div class="wb-chest-top"><b>${t.layers} ${tr ? 'katman' : 'layers'}</b><span>${formatCompactNum(t.gold)} ${tr ? 'altın' : 'gold'} · 💎${t.gems}${t.stones ? ` · S ${t.stones}` : ''}</span></div>
+      <div class="wb-bar"><i style="width:${pct}%"></i></div>
+      <button type="button" class="wb-claim" data-tier="${i}" ${ready ? '' : 'disabled'}>${got ? (tr ? 'Alındı' : 'Claimed') : tr ? 'AL' : 'CLAIM'}</button>
+    </div>`;
+  }).join('');
+  layer.innerHTML = `<div class="mode-sheet wb-sheet">
+    <div class="mode-title">${tr ? 'DÜNYA BOSS’U' : 'WORLD BOSS'}</div>
+    <div class="wb-boss-name">${tr ? boss.nameTr : boss.nameEn}</div>
+    <div class="wb-sub">${tr ? 'Hafta bitimine' : 'Week ends in'} <b>${formatWbTime(msToWeekEnd(), tr)}</b> · ${tr ? 'Bugün kalan deneme' : 'Tries left today'} <b>${wi.tries}/${WB_DAILY_TRIES}</b></div>
+    <div class="wb-me">${tr ? 'Bu haftaki hasarın' : 'Your damage this week'}: <b>${formatCompactNum(wi.damage)}</b> · ${tr ? 'En iyi vuruş' : 'Best attempt'}: <b>${formatCompactNum(wi.best)}</b></div>
+    <div class="wb-section">${tr ? 'KRALLIK HEDEFİ' : 'KINGDOM GOAL'}</div>
+    <div class="wb-global"><div class="wb-bar wb-bar--big"><i id="wbGlobalFill" style="width:0%"></i></div><span id="wbGlobalTxt">${tr ? 'Yükleniyor…' : 'Loading…'}</span></div>
+    <div class="wb-section">${tr ? 'HAFTALIK SANDIKLAR' : 'WEEKLY CHESTS'}</div>
+    ${chests}
+    <div class="wb-section">${tr ? 'EN ÇOK HASAR (İLK 10)' : 'TOP DAMAGE (TOP 10)'}</div>
+    <ol class="wb-top" id="wbTop"><li class="wb-empty">${tr ? 'Yükleniyor…' : 'Loading…'}</li></ol>
+    <div class="mode-btns">
+      <button type="button" class="mode-go" id="wbGo" ${wi.tries > 0 ? '' : 'disabled'}>${wi.tries > 0 ? (tr ? 'SALDIR!' : 'ATTACK!') : tr ? 'Yarın yine gel' : 'Come back tomorrow'}</button>
+    </div>
+    <button type="button" class="mode-close">${tr ? 'Kapat' : 'Close'}</button>
+  </div>`;
+  document.body.appendChild(layer);
+  layer.querySelector('.mode-close')?.addEventListener('click', () => closeModeLayer('wbLayer'));
+  layer.addEventListener('click', (e) => {
+    if (e.target === layer) closeModeLayer('wbLayer');
+  });
+  layer.querySelector('#wbGo')?.addEventListener('click', () => {
+    closeModeLayer('wbLayer');
+    startModeFromLobby('worldboss');
+  });
+  layer.querySelectorAll<HTMLButtonElement>('.wb-claim').forEach((b) =>
+    b.addEventListener('click', () => {
+      if (engine.claimWorldBossTier(Number(b.dataset.tier))) {
+        showToast(tr ? 'Sandık açıldı!' : 'Chest opened!');
+        openWorldBossPanel();
+      }
+    }),
+  );
+  void fetchWorldBossBoard(weekKey()).then((board) => {
+    const fill = document.getElementById('wbGlobalFill');
+    const txt = document.getElementById('wbGlobalTxt');
+    const top = document.getElementById('wbTop');
+    if (!fill || !txt || !top) return;
+    if (!board) {
+      txt.textContent = tr ? 'Krallık hedefi ve sıralama için Ayarlar’dan giriş yap.' : 'Sign in from Settings to see the kingdom goal and ranking.';
+      top.innerHTML = `<li class="wb-empty">${tr ? 'Giriş yapınca burada görünür.' : 'Shown once you sign in.'}</li>`;
+      return;
+    }
+    const pct = Math.min(100, (board.totalLayers / WB_GLOBAL_LAYERS) * 100);
+    fill.style.width = `${pct.toFixed(1)}%`;
+    txt.textContent = `${formatCompactNum(board.totalLayers)} / ${formatCompactNum(WB_GLOBAL_LAYERS)} ${tr ? 'katman' : 'layers'}${pct >= 100 ? (tr ? ' · BOSS DÜŞTÜ!' : ' · BOSS DOWN!') : ''}`;
+    top.innerHTML = board.top.length
+      ? board.top.map((p, i) => `<li class="${p.me ? 'is-me' : ''}"><span>${i + 1}. ${escapeHtmlLite(p.name)}</span><b>${formatCompactNum(p.damage)}</b></li>`).join('')
+      : `<li class="wb-empty">${tr ? 'Bu hafta henüz kimse vurmadı. İlk sen ol!' : 'Nobody has struck yet this week. Be the first!'}</li>`;
+  });
+}
+
+function escapeHtmlLite(t: string): string {
+  return t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+}
+
+function startModeFromLobby(mode: ModeId): void {
   appMode = 'battle';
   setDeckDrawerOpen(false);
   chapterCompleteOverlay.hidden = true;
@@ -5050,7 +5149,8 @@ function startModeFromLobby(mode: 'endless' | 'rush' | 'arena'): void {
   engine.resizeCanvas();
   if (!engine.startMode(mode)) {
     enterLobby('play');
-    showToast(engine.getSave().lang === 'tr' ? 'Bugünkü arena biletlerin bitti!' : 'No arena tickets left today!');
+    const trL = engine.getSave().lang === 'tr';
+    showToast(mode === 'worldboss' ? (trL ? 'Bugünkü denemelerin bitti! Yarın yine gel.' : 'No tries left today! Come back tomorrow.') : trL ? 'Bugünkü arena biletlerin bitti!' : 'No arena tickets left today!');
     return;
   }
   engine.renderNow();
@@ -5066,7 +5166,15 @@ function showModeResult(): void {
   let headline = '';
   if (r.mode === 'endless') headline = tr ? `${r.score}. dalgaya kadar dayandın!` : `You lasted ${r.score} waves!`;
   else if (r.mode === 'rush') headline = r.win ? (tr ? 'Koşuyu tamamladın!' : 'Rush complete!') : tr ? `${r.score}/25 dalga` : `${r.score}/25 waves`;
-  else headline = r.win ? (tr ? 'Arenayı kazandın!' : 'Arena victory!') : tr ? `${r.score}/3 tur kazandın` : `Won ${r.score}/3 rounds`;
+  else if (r.mode === 'tower') headline = r.win ? (tr ? 'Kulenin zirvesine çıktın!' : 'You reached the top of the tower!') : tr ? `${r.score}. kata kadar çıktın` : `You climbed to floor ${r.score}`;
+  else if (r.mode === 'worldboss') {
+    const hit = engine.lastWbHit;
+    headline = tr ? `${formatCompactNum(r.score)} hasar verdin! (${hit?.layers ?? 0} katman)` : `You dealt ${formatCompactNum(r.score)} damage! (${hit?.layers ?? 0} layers)`;
+    if (hit && hit.damage > 0) {
+      engine.lastWbHit = null;
+      void submitWorldBossHit(weekKey(), hit.damage, hit.layers, save.playerName ?? '');
+    }
+  } else headline = r.win ? (tr ? 'Arenayı kazandın!' : 'Arena victory!') : tr ? `${r.score}/3 tur kazandın` : `Won ${r.score}/3 rounds`;
   const chips = [
     r.gold ? `<span class="co-chip co-chip--gold"><i></i>+${formatCompactNum(r.gold)}</span>` : '',
     r.gems ? `<span class="co-chip co-chip--gem">💎 +${r.gems}</span>` : '',
@@ -5081,12 +5189,18 @@ function showModeResult(): void {
     <div class="mode-headline">${headline}</div>
     ${r.record ? `<div class="mode-record">${tr ? 'YENİ REKOR!' : 'NEW RECORD!'}</div>` : ''}
     <div class="co-card-rewards">${chips}</div>
+    ${r.mode === 'worldboss' ? `<button type="button" class="mode-go mode-go--alt mode-go--wb">${tr ? 'Sandıklar & Sıralama' : 'Chests & Ranking'}</button>` : ''}
     <button type="button" class="mode-go mode-go--home">${tr ? 'Lobiye Dön' : 'Back to Lobby'}</button>
   </div>`;
   document.body.appendChild(layer);
   layer.querySelector('.mode-go--home')?.addEventListener('click', () => {
     closeModeLayer('modeResult');
     enterLobby('play');
+  });
+  layer.querySelector('.mode-go--wb')?.addEventListener('click', () => {
+    closeModeLayer('modeResult');
+    enterLobby('play');
+    openWorldBossPanel();
   });
 }
 
@@ -5100,6 +5214,7 @@ try {
 } catch {
   /* older WebViews */
 }
+
 
 // ───────────────────────── Settings: accessibility (game-feel) — shake strength & reduce flashing ─────────────────────────
 (() => {

@@ -135,6 +135,13 @@ const ROWS: Row[] = [
   [7, 1, 'goblin', 'merman', '', 'Balık Adam', 'Merfolk', 'shield'],
   [7, 1, 'imp', 'seabird', '', 'Deniz Kuşu', 'Sea Bird', 'swift'],
   [7, 1, 'orc', 'seaghost', '', 'Boğulmuş Ruh', 'Drowned Spirit', 'healer'],
+  // ── Sezon 8 · Kavurucu Çöl ──
+  [8, 1, 'skeleton', 'mummy', 'gold', 'Kum Mumyası', 'Sand Mummy', 'regen'],
+  [8, 1, 'goblin', 'leaper', 'gold', 'Çöl Akrebi', 'Dune Scorpion', 'thorns'],
+  [8, 1, 'imp', 'sorcerer', 'gold', 'Serap Büyücüsü', 'Mirage Mage', 'swift'],
+  [8, 4, 'orc', 'twinOgre', 'gold', 'Kum Devi', 'Sand Giant', 'brute'],
+  [8, 8, 'goblin', 'centaur', 'gold', 'Çöl Süvarisi', 'Desert Rider', 'frenzy'],
+  [8, 11, 'skeleton', 'fireHaunt', 'gold', 'Güneş Hortlağı', 'Sun Haunt', 'bomber'],
 ];
 
 const TRAIT_STATS: Record<SpeciesTrait, { hp: number; atk: number; scale: number }> = {
@@ -178,7 +185,7 @@ export function getSpecies(id: string | undefined): EnemySpecies | undefined {
 
 /** Deterministic pick (same result for the shop preview and the real wave). */
 export function pickSpecies(chapter: number, stage: number, slot: number, role: CombatRole): EnemySpecies {
-  const season = Math.min(7, Math.floor((chapter - 1) / 15) + 1);
+  const season = Math.min(8, Math.floor((chapter - 1) / 15) + 1);
   const seasonChapter = ((chapter - 1) % 15) + 1;
   const unlocked = SPECIES.filter((s) => s.season === season && s.intro <= seasonChapter);
   const ofRole = unlocked.filter((s) => s.role === role);
@@ -237,6 +244,9 @@ const BOSS_ROWS: BossRow[] = [
   [7, 'mini', 'seabird', '', 1.45, 'Fırtına Martısı', 'Tempest Gull', 'swift'],
   [7, 'chapter', 'merman', '', 1.4, 'Triton Kral', 'Triton King', 'frenzy'],
   [7, 'final', 'bTroll7', '', 1, 'Cevuto', 'Cevuto', 'none'],
+  [8, 'mini', 'centaur', 'gold', 1.4, 'Çöl Süvari Reisi', 'Desert Rider Chief', 'swift'],
+  [8, 'chapter', 'twinOgre', 'gold', 1.35, 'Kum Titanı', 'Sand Titan', 'brute'],
+  [8, 'final', 'bGolem1', 'gold', 1.1, 'Altın Sfenks', 'Golden Sphinx', 'armored'],
 ];
 
 const variantCounter = new Map<string, number>();
@@ -266,7 +276,7 @@ for (const b of BOSSES) BY_ID.set(b.id, b);
 
 /** Wave 5 = mini-boss, wave 10 = chapter boss (season final on chapter 15). Rotates every chapter. */
 export function pickBoss(chapter: number, isMajor: boolean): BossSpecies {
-  const season = Math.min(7, Math.floor((chapter - 1) / 15) + 1);
+  const season = Math.min(8, Math.floor((chapter - 1) / 15) + 1);
   const seasonChapter = ((chapter - 1) % 15) + 1;
   const slot: BossSlot = isMajor ? (seasonChapter === 15 ? 'final' : 'chapter') : 'mini';
   const list = BOSSES.filter((b) => b.season === season && b.slot === slot);

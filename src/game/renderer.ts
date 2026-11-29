@@ -1,3 +1,4 @@
+import { ascensionAuraRgb } from './progression';
 /** Playtest: characters looked too big on the battle road — scale everyone down. */
 const CHAR_SCALE = 0.68;
 import { BEHAVIOUR_INFO } from './modifiers';
@@ -863,6 +864,7 @@ export class OriginalCupRenderer {
         5: ['rgba(255, 140, 70, 0.14)', 'rgba(40, 6, 6, 0.26)', 0.5],
         6: ['rgba(200, 255, 220, 0.12)', 'rgba(8, 30, 30, 0.22)', 0.46],
         7: ['rgba(255, 210, 160, 0.14)', 'rgba(30, 10, 40, 0.24)', 0.48],
+        8: ['rgba(255, 220, 150, 0.2)', 'rgba(90, 40, 10, 0.2)', 0.42],
       };
       const [top, bot, vig] = looks[season] || looks[1];
       const lg = g.createLinearGradient(0, 0, 0, H * 0.75);
@@ -1380,7 +1382,7 @@ export class OriginalCupRenderer {
     c.width = c.height = 128;
     const g = c.getContext('2d')!;
     const rg = g.createRadialGradient(64, 64, 6, 64, 64, 64);
-    const col = tier >= 2 ? '255, 196, 60' : '120, 200, 255';
+    const col = ascensionAuraRgb(tier);
     rg.addColorStop(0, `rgba(${col}, 0.9)`);
     rg.addColorStop(0.45, `rgba(${col}, 0.35)`);
     rg.addColorStop(1, `rgba(${col}, 0)`);
@@ -1400,6 +1402,20 @@ export class OriginalCupRenderer {
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.55;
       ctx.drawImage(g, state.heroX - sz / 2, GROUND_Y - 44 - sz / 2, sz, sz);
+      // Star awakenings: orbiting pixel stars (3 / 4 / 5 of them)
+      if (state.heroAscension >= 3) {
+        const n = state.heroAscension;
+        ctx.globalAlpha = 0.95;
+        ctx.fillStyle = `rgb(${ascensionAuraRgb(state.heroAscension)})`;
+        for (let i = 0; i < n; i++) {
+          const a = state.time * 1.6 + (i / n) * Math.PI * 2;
+          const sx = Math.round(state.heroX + Math.cos(a) * 34);
+          const sy = Math.round(GROUND_Y - 44 + Math.sin(a) * 12 - (Math.sin(a) > 0 ? 0 : 0));
+          const tw = 1 + ((Math.sin(state.time * 6 + i) + 1) > 1.2 ? 1 : 0);
+          ctx.fillRect(sx - tw, sy, tw * 2 + 1, 1);
+          ctx.fillRect(sx, sy - tw, 1, tw * 2 + 1);
+        }
+      }
       ctx.restore();
     }
     // Draw Real Animated Legacy-Fantasy Hero

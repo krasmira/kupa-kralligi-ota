@@ -15640,3 +15640,39 @@ html.is-tablet .co-dialog .co-stage { /* tablets: keep it centered, sized like a
   color: #fff; font: 400 1rem/1 var(--font-display); box-shadow: 0 3px 0 #14532d; }
 .tut-focus { position: relative; z-index: 9600 !important; box-shadow: 0 0 0 4px #fde047, 0 0 24px 8px rgba(253, 224, 71, .7) !important; border-radius: 14px; animation: tutGlow 1s ease-in-out infinite; }
 @keyframes tutGlow { 50% { box-shadow: 0 0 0 6px #fde047, 0 0 34px 14px rgba(253, 224, 71, .85); } }
+
+/* Star awakenings III-V */
+.asc-badge--star { color: #fff; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.9), rgb(var(--asc-rgb)) 45%, rgba(20,10,40,.95));
+  box-shadow: 0 0 10px rgba(var(--asc-rgb), .8); font-size: .78rem; }
+.asc-row.is-done:has(.asc-badge--star) { background: rgba(var(--asc-rgb, 250, 204, 21), .1); }
+
+/* Tower + world boss */
+.mode-card--tower { background: linear-gradient(135deg, #0f766e, #134e4a); }
+.mode-card--worldboss { background: linear-gradient(135deg, #b45309, #7c2d12); }
+.mode-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.mode-btns .mode-go { flex: 1 1 auto; }
+.mode-go--alt { background: linear-gradient(#64748b, #334155) !important; box-shadow: 0 3px 0 #0f172a !important; }
+.wb-sheet { background: linear-gradient(180deg, #2a1608, #120a04); }
+.wb-boss-name { text-align: center; font: 400 1.5rem/1.1 var(--font-display); color: #fde047; text-shadow: 0 3px 0 #141218, 0 0 14px rgba(250, 204, 21, .5); }
+.wb-sub, .wb-me { text-align: center; font: 700 .74rem/1.3 var(--font-body, system-ui); color: #fde68a; }
+.wb-me b, .wb-sub b { color: #fff; }
+.wb-section { margin-block-start: 4px; font: 400 .8rem/1 var(--font-display); color: #fbbf24; letter-spacing: .04em; }
+.wb-bar { block-size: 8px; border-radius: 6px; background: rgba(0,0,0,.45); border: 2px solid #141218; overflow: hidden; }
+.wb-bar i { display: block; block-size: 100%; background: linear-gradient(90deg, #f59e0b, #fde047); }
+.wb-bar--big { block-size: 14px; }
+.wb-global { display: flex; flex-direction: column; gap: 4px; }
+.wb-global span { text-align: center; font: 700 .72rem/1.2 var(--font-body, system-ui); color: #fef3c7; }
+.wb-chest { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; padding: 8px; border-radius: 12px; background: rgba(255,255,255,.05); border: 2px solid #3f2a14; }
+.wb-chest .wb-bar { grid-column: 1; }
+.wb-chest-top { display: flex; flex-direction: column; gap: 1px; }
+.wb-chest-top b { font: 400 .85rem/1.1 var(--font-display); color: #fff; }
+.wb-chest-top span { font: 700 .66rem/1.2 var(--font-body, system-ui); color: #fde68a; }
+.wb-chest.is-ready { border-color: #facc15; box-shadow: 0 0 12px rgba(250, 204, 21, .45); }
+.wb-chest.is-got { opacity: .55; }
+.wb-claim { grid-column: 2; grid-row: 1 / span 2; padding: 8px 12px; border-radius: 10px; border: 2px solid #141218; background: linear-gradient(#4ade80, #16a34a); color: #fff; font: 400 .8rem/1 var(--font-display); box-shadow: 0 3px 0 #14532d; }
+.wb-claim:disabled { filter: grayscale(.9) brightness(.7); }
+.wb-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.wb-top li { display: flex; justify-content: space-between; padding: 5px 9px; border-radius: 8px; background: rgba(255,255,255,.05); font: 700 .74rem/1.2 var(--font-body, system-ui); color: #f5f5f4; }
+.wb-top li.is-me { background: rgba(250, 204, 21, .2); }
+.wb-top li b { color: #fde047; }
+.wb-top .wb-empty { justify-content: center; color: #a8a29e; font-weight: 600; }

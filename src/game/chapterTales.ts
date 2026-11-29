@@ -59,6 +59,13 @@ const PLACES: Record<number, Pair[]> = {
     ['Ahtapot Mağarası', 'Octopus Cave'], ['Derin Hendek', 'Deep Trench'], ['Batık Şehir', 'Sunken City'],
     ['Hazine Odası', 'Treasure Hold'], ['Kraken Kapısı', 'Kraken Gate'], ['Cevuto’nun Tahtı', 'Cevuto’s Throne'],
   ],
+  8: [
+    ['Kervan Yolu', 'Caravan Road'], ['Sıcak Vaha', 'Hot Oasis'], ['Kum Fırtınası', 'Sandstorm'],
+    ['Akrep Vadisi', 'Scorpion Valley'], ['Unutulmuş Tapınak', 'Forgotten Temple'], ['Serap Gölü', 'Mirage Lake'],
+    ['Kemik Tepesi', 'Bone Ridge'], ['Kum Pazarı', 'Sand Bazaar'], ['Firavun Mezarı', 'Pharaoh’s Tomb'],
+    ['Güneş Kapısı', 'Sun Gate'], ['Yıkık Sütunlar', 'Broken Pillars'], ['Altın Piramit', 'Golden Pyramid'],
+    ['Sfenks Yolu', 'Sphinx Road'], ['Bilmece Salonu', 'Hall of Riddles'], ['Sfenksin Tahtı', 'Sphinx Throne'],
+  ],
 };
 
 /** 5 acts per season (chapters 1-3, 4-6, 7-9, 10-12, 13-15): hero line, princess line, outro. */
@@ -118,6 +125,13 @@ const ACTS: Record<number, Act[]> = {
     { hero: ['Girdap her şeyi çekiyor... Sıkı tutun!', 'The whirlpool pulls everything in... Hold on!'], princess: ['Hendeğin dibinde Cevuto bekliyor!', 'Cevuto waits at the bottom of the trench!'], outro: ['Girdaptan sağ çıktık. Batık şehir önümüzde.', 'We survived the whirlpool. The sunken city lies ahead.'] },
     { hero: ['Kraken kapısı açılıyor. Bu son yolculuk.', 'The kraken gate opens. This is the last voyage.'], princess: ['Hazine de ben de buradayız! Gel!', 'The treasure and I are both here! Come!'], outro: ['Deniz sustu. Cevuto’nun tahtı bizi bekliyor.', 'The sea went silent. Cevuto’s throne awaits.'] },
   ],
+  8: [
+    { hero: ['Kum her yere giriyor. Çizmelerim plaj oldu.', 'Sand gets everywhere. My boots are a beach now.'], princess: ['Bir kervan beni çöle kaçırdı! Güneşin battığı yöne gel!', 'A caravan dragged me into the desert! Come towards the sunset!'], outro: ['Kervan izleri kum tepelerinde kayboluyor.', 'The caravan tracks vanish over the dunes.'] },
+    { hero: ['Vaha! Su! Ah... serapmış.', 'An oasis! Water! Oh... a mirage.'], princess: ['Serap büyücüleri gözünü kandırıyor, dikkat!', 'The mirage mages trick your eyes, careful!'], outro: ['Gerçek vahayı bulduk. Matara doldu.', 'We found the real oasis. Flask filled.'] },
+    { hero: ['Tapınağın duvarında bir bilmece yazıyor.', 'There’s a riddle written on the temple wall.'], princess: ['Cevabı “kahraman”! Hep “kahraman”dır!', 'The answer is “hero”! It’s always “hero”!'], outro: ['Kapı açıldı. Mumyalar uyanıyor.', 'The door opened. The mummies are waking.'] },
+    { hero: ['Firavun mezarı soğuk... çölde tek serin yer.', 'The pharaoh’s tomb is cold... the only cool place here.'], princess: ['Kum Titanı piramidin kapısını tutuyor!', 'The Sand Titan guards the pyramid gate!'], outro: ['Piramidin tepesi altın gibi parlıyor.', 'The pyramid’s tip shines like gold.'] },
+    { hero: ['Dev bir aslan gövdesi, insan yüzü... Sfenks!', 'A giant lion body, a human face... the Sphinx!'], princess: ['Bilmecesini bilemezsen seni taşa çevirir! Vur onu!', 'Miss its riddle and it turns you to stone! Strike it!'], outro: ['Sfenksin gözleri açıldı. Son savaş.', 'The Sphinx opened its eyes. The final battle.'] },
+  ],
 };
 
 /** Boss taunts — {b} = boss name, {p} = place. */
@@ -159,13 +173,13 @@ function txt(p: Pair, lang: Lang): string {
 }
 
 export function chapterPlace(chapter: number): Pair {
-  const season = Math.min(7, Math.floor((chapter - 1) / 15) + 1);
+  const season = Math.min(8, Math.floor((chapter - 1) / 15) + 1);
   const sc = ((chapter - 1) % 15) + 1;
   return (PLACES[season] ?? PLACES[1])[sc - 1];
 }
 
 function actOf(chapter: number): Act {
-  const season = Math.min(7, Math.floor((chapter - 1) / 15) + 1);
+  const season = Math.min(8, Math.floor((chapter - 1) / 15) + 1);
   const sc = ((chapter - 1) % 15) + 1;
   return (ACTS[season] ?? ACTS[1])[Math.min(4, Math.floor((sc - 1) / 3))];
 }

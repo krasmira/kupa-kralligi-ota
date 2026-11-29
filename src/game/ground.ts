@@ -30,6 +30,7 @@ const PALS: Record<number, GroundPal> = {
   4: { lip: ['#9a98c4', '#7473a3', '#555483', '#3a3962'], body: '#2a2745', bodyDark: '#1a1830', rock: '#423e66', rockHi: '#5d5888', rockLo: '#211e38', accent: '#a78bfa', tuft: 'stone' },
   5: { lip: ['#fff2a8', '#fcd34d', '#f59e0b', '#b45309'], body: '#4a2316', bodyDark: '#2c140c', rock: '#6b3522', rockHi: '#8f4a30', rockLo: '#331a10', accent: '#fbbf24', accentHi: '#fff7c2', tuft: 'gold' },
   6: { lip: ['#9cc46a', '#719c45', '#4f7633', '#355424'], body: '#2a3230', bodyDark: '#1a201f', rock: '#3f4b47', rockHi: '#5a6862', rockLo: '#222a28', accent: '#7fa38e', tuft: 'moss' },
+  8: { lip: ['#ffe2a8', '#f0c27f', '#d99c55', '#b0743a'], body: '#9a6532', bodyDark: '#6b431f', rock: '#c98b48', rockHi: '#e8b46e', rockLo: '#7a4c22', accent: '#7cc35a', accentHi: '#fff3d0', tuft: 'sand' },
   7: { lip: ['#f7e3b0', '#e8cb8b', '#cfab66', '#a8834a'], body: '#7a5c38', bodyDark: '#54402a', rock: '#9a7a52', rockHi: '#c2a172', rockLo: '#5e472d', accent: '#f9a8d4', accentHi: '#ffffff', tuft: 'sand' },
 };
 

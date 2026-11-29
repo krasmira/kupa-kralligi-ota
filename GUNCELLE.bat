@@ -17,7 +17,7 @@ rem 1) Surumu artir, derle, OTA paketini GitHub Release olarak yayinla
 call npm run ota:publish
 if errorlevel 1 (echo GUNCELLEME YAYINLANAMADI & pause & exit /b 1)
 rem 2) Web / iPhone surumunu de guncelle
-call npx --yes firebase-tools deploy --only hosting --project kupa-kralligi
+call npx --yes firebase-tools deploy --only hosting,firestore:rules --project kupa-kralligi
 rem 3) Kodu GitHub'daki projeye gonder
 if exist .git (
   git add --ignore-removal .
