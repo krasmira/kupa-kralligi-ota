@@ -15515,9 +15515,10 @@ html.is-tablet .co-dialog .co-stage { /* tablets: keep it centered, sized like a
 .ch-ad-pill > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 
 /* Chapter rules (modifiers) under the chapter crest */
-.chap-rules { display: flex; flex-direction: column; gap: 4px; margin: 6px auto 0; max-inline-size: 330px; }
+.chap-rules { display: flex; flex-direction: column; gap: 4px; margin: 6px auto 0; max-inline-size: min(330px, calc(100vw - 176px)); position: relative; z-index: 2; }
+.chap-rule { white-space: normal !important; overflow: visible !important; }
 .chap-rule { display: block; padding: 4px 10px; border-radius: 10px; background: rgba(20, 12, 30, .72); border: 2px solid #7c2d12;
-  font: 700 .72rem/1.25 var(--font-body, system-ui); color: #fde2cf; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+  font: 700 .66rem/1.2 var(--font-body, system-ui); color: #fde2cf; text-align: center; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
 .chap-rule b { color: #fb923c; font-family: var(--font-display); font-weight: 400; margin-inline-end: 4px; text-transform: uppercase; }
 .chap-rule.is-good { border-color: #166534; color: #dcfce7; }
 .chap-rule.is-good b { color: #4ade80; }
