@@ -12,8 +12,71 @@ import { playChestOpening } from './ui/chestOpen';
 import { music } from './game/music';
 import { getSeasonBiome as musicSeasonOf } from './game/data';
 import { CHEST_ART, MERCHANT_PX } from './ui/eventArt';
+import { getRelic } from './game/relics';
+import { HERO_LORE } from './game/heroLore';
+
+/** Hero story sheet (Heroes tab → 📜 Hikâye). */
+function openHeroLore(heroId: string): void {
+  document.getElementById('loreLayer')?.remove();
+  const lore = HERO_LORE[heroId as keyof typeof HERO_LORE];
+  if (!lore) return;
+  const tr = engine.getSave().lang !== 'en';
+  const def = HERO_LIST.find((h) => h.id === heroId);
+  const layer = document.createElement('div');
+  layer.id = 'loreLayer';
+  layer.className = 'mode-layer';
+  layer.innerHTML = `<div class="mode-sheet lore-sheet">
+    <div class="lore-kicker">${def ? (tr ? def.nameTr : def.nameEn) : ''}</div>
+    <div class="mode-title">${tr ? lore.titleTr : lore.titleEn}</div>
+    ${(tr ? lore.storyTr : lore.storyEn).map((p) => `<p class="lore-p">${p}</p>`).join('')}
+    <button type="button" class="mode-close">${tr ? 'Kapat' : 'Close'}</button>
+  </div>`;
+  document.body.appendChild(layer);
+  const close = (): void => layer.remove();
+  layer.querySelector('.mode-close')?.addEventListener('click', close);
+  layer.addEventListener('click', (e) => {
+    if (e.target === layer) close();
+  });
+}
+
+/** In-run memory card (wave 3 / wave 7) and the Zefir confrontation line. */
+let loreShownKey = '';
+function maybeShowLoreMemory(hud: HudSnapshot): void {
+  if (hud.gameMode && hud.gameMode !== 'chapters') return;
+  if (hud.phase !== 'walk') return;
+  const save = engine.getSave();
+  const lore = HERO_LORE[save.selectedHero as keyof typeof HERO_LORE];
+  if (!lore) return;
+  const tr = save.lang !== 'en';
+  let text = '';
+  if (hud.stage === 3) text = tr ? lore.memTr[0] : lore.memEn[0];
+  else if (hud.stage === 7) text = tr ? lore.memTr[1] : lore.memEn[1];
+  else if (hud.stage === 10 && hud.chapter === 27 && lore.vsZefirTr) text = tr ? lore.vsZefirTr : lore.vsZefirEn ?? '';
+  if (!text) return;
+  const key = `${hud.chapter}-${hud.stage}-${save.selectedHero}`;
+  if (key === loreShownKey) return;
+  loreShownKey = key;
+  document.querySelector('.lore-card')?.remove();
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'lore-card';
+  card.innerHTML = `<span class="lore-card-tag">${tr ? '✦ ANI' : '✦ MEMORY'}</span><span>${text}</span>`;
+  card.addEventListener('click', () => card.remove());
+  document.getElementById('battleScreen')?.appendChild(card);
+  window.setTimeout(() => card.classList.add('is-out'), 5200);
+  window.setTimeout(() => card.remove(), 5800);
+}
+import { UNIQUES, WEAPON_SLOT_NAMES, uniqueName, weaponArtPrefix, weaponClassOf, type UniqueId } from './game/uniques';
+
+function uniqueBoxHtml(id: string | undefined, tr: boolean): string {
+  const u = id ? UNIQUES[id as UniqueId] : undefined;
+  if (!u) return '';
+  return `<div class="eq-unique-box" style="--uq:${u.color}"><span class="eq-unique-tag">${tr ? '★ EŞSİZ SİLAH' : '★ UNIQUE WEAPON'}</span>
+    <span>${tr ? u.passiveTr : u.passiveEn}</span>
+    <strong>${tr ? 'ULTİ' : 'ULT'}: ${tr ? u.ultTr : u.ultEn}</strong><em>${tr ? u.ultDescTr : u.ultDescEn}</em></div>`;
+}
 import { onSaveWritten, overwriteLocalSave } from './game/storage';
-import { PETS, drawPet } from './game/pets';
+import { PETS, PET_COMBAT, drawPet } from './game/pets';
 import { getLobbyWalkY } from './game/ground';
 import type { WaveEvent } from './game/engine';
 import { BOSSES, SPECIES, TRAIT_TEXT, pickBoss } from './game/species';
@@ -60,7 +123,7 @@ import { formatStorySpeaker, getChapterStory, type StoryBeat } from './game/stor
 import type { EnemyKind, GearSlot, HeroId, HudSnapshot, Lang, Rarity } from './game/types';
 import { closeTopLayer, openTopLayer, wireLightDismissDialog } from './ui/dialogs';
 import { getSkillCardArtSvg } from './ui/cardArt';
-import { gearIconSvg, iconSvg, type IconName } from './ui/icons';
+import { gearIconSvg, iconSvg, setWeaponArt, type IconName } from './ui/icons';
 import { draw3DVaultChest, drawPixelStonePedestal } from './ui/vaultChest';
 
 initOtaUpdater();
@@ -1516,6 +1579,7 @@ let gearSubtabsBound = false;
 let selectedBagItemUid: string | null = null;
 
 function renderGearScreen(): void {
+  applyWeaponClass(engine.getSave().selectedHero);
   const save = engine.getSave();
   const lang = save.lang;
   refreshLobbyHeaderBadges();
@@ -1828,7 +1892,7 @@ function renderGearScreen(): void {
   insp.innerHTML = `
     <div class="eq-card-left">
       <div class="eq-showcase-box" data-rarity="${selItem.rarity}" style="--gear-color:${rMeta.color}">
-        <span class="eq-showcase-title">${(lang === 'tr' ? selDef.nameTr : selDef.nameEn).toUpperCase()} • Lv.${selItem.level}</span>
+        <span class="eq-showcase-title">${(uniqueName(selItem.unique, save.selectedHero, lang === 'tr') ?? (lang === 'tr' ? selDef.nameTr : selDef.nameEn)).toLocaleUpperCase(lang === 'tr' ? 'tr-TR' : 'en-US')} • Lv.${selItem.level}</span>
         <span class="eq-showcase-stars">${starsStr} <em>${rMeta.powerMultLabel}</em></span>
         <span class="eq-showcase-art">${gearIconSvg(selDef.slot, selItem.rarity, 'g-ico g-ico--xl')}</span>
         <div class="eq-showcase-tiers">
@@ -1861,6 +1925,7 @@ function renderGearScreen(): void {
         <span class="eq-hp-next">+${secNext}</span>
         <span class="eq-hp-unit">${secUnit}</span>
       </div>
+      ${uniqueBoxHtml(selItem.unique, lang === 'tr')}
       <div class="eq-rune-box">
         <span class="eq-rune-tag">${lang === 'tr' ? '✦ RÜN' : '✦ RUNE'}</span>
         <strong class="eq-rune-val">${runeText}</strong>
@@ -2013,7 +2078,23 @@ function setTextIfChanged(el: HTMLElement, value: string): void {
 }
 
 let musicChapter = 1;
+let weaponClassHero = '';
+/** Weapon slot name + art follow the selected hero (Silah / Oklar / Mana Kristali). */
+function applyWeaponClass(heroId: string): void {
+  if (heroId === weaponClassHero) return;
+  weaponClassHero = heroId;
+  const cls = weaponClassOf(heroId);
+  const w = GEAR_SLOTS.find((g) => g.slot === 'weapon');
+  if (w) {
+    w.nameTr = WEAPON_SLOT_NAMES[cls][0];
+    w.nameEn = WEAPON_SLOT_NAMES[cls][1];
+  }
+  setWeaponArt(weaponArtPrefix(cls));
+}
+
 function syncHud(hud: HudSnapshot): void {
+  applyWeaponClass(engine.getSave().selectedHero);
+  if (appMode === 'battle') maybeShowLoreMemory(hud);
   musicChapter = hud.chapter;
   lastHud = hud;
   const t = getText(hud.lang);
@@ -2215,7 +2296,11 @@ function syncHud(hud: HudSnapshot): void {
     superFill.style.height = `${se}%`;
     superBtn.disabled = !full;
     superBtn.classList.toggle('is-ready', full);
-    setTextIfChanged(superLbl, full ? (isTr ? '⚡ SÜPER!' : '⚡ SUPER!') : `⚡ ${se}%`);
+    const uqId = engine.getEquippedUnique();
+    const uqDef = uqId ? UNIQUES[uqId] : null;
+    setTextIfChanged(superLbl, full ? (uqDef ? `★ ${isTr ? 'ULTİ!' : 'ULT!'}` : isTr ? '⚡ SÜPER!' : '⚡ SUPER!') : `${uqDef ? '★' : '⚡'} ${se}%`);
+    superBtn.style.setProperty('--uq', uqDef?.color ?? '');
+    superBtn.classList.toggle('is-unique', !!uqDef);
   }
 
   if (hud.phase === 'pour') {
@@ -2809,6 +2894,7 @@ openChapterSelectBtn.addEventListener('click', () => {
 });
 
 playRunBtn.addEventListener('click', () => startBattleFromLobby());
+document.getElementById('heroLoreBtn')?.addEventListener('click', () => openHeroLore(previewHeroId));
 
 questsBtn.addEventListener('click', () => {
   renderQuestsScreen();
@@ -2829,7 +2915,7 @@ function showChestOpening(kind: 'silver' | 'gold', res: { slot: GearSlot; rarity
     kind,
     slot: res.slot,
     rarity: res.rarity as 'common' | 'rare' | 'epic' | 'legendary',
-    itemName: `${tr ? rarMeta.nameTr : rarMeta.nameEn} ${tr ? slotMeta.nameTr : slotMeta.nameEn}`,
+    itemName: uniqueName(engine.getSave().gearBag?.[0]?.unique, engine.getSave().selectedHero, tr) ?? `${tr ? rarMeta.nameTr : rarMeta.nameEn} ${tr ? slotMeta.nameTr : slotMeta.nameEn}`,
     rarityName: tr ? rarMeta.nameTr : rarMeta.nameEn,
     color: rarMeta.color,
     cardsAdded: res.cardsAdded,
@@ -2942,6 +3028,44 @@ nextWaveBtn.addEventListener('click', () => engine.advanceAfterShop());
 speedBtn.addEventListener('click', () => engine.toggleSpeed());
 
 let strikeCursorRaf: number | null = null;
+// Swooping flyer: a ZIPLA! button pops up at a random spot during the walk
+const qteBtn = document.createElement('button');
+qteBtn.type = 'button';
+qteBtn.className = 'qte-btn';
+qteBtn.hidden = true;
+qteBtn.innerHTML = '<svg viewBox="-50 -50 100 100" aria-hidden="true"><circle class="qte-track" r="44"/><circle class="qte-timer" id="qteTimer" r="44"/></svg><span class="qte-bat">🦇</span><b>ZIPLA!</b>';
+qteBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  if (engine.resolveQte()) {
+    qteBtn.classList.add('is-hit');
+    window.setTimeout(() => {
+      qteBtn.hidden = true;
+      qteBtn.classList.remove('is-hit');
+    }, 260);
+  }
+});
+document.getElementById('battleScreen')?.appendChild(qteBtn);
+let qteShownAt = 0;
+window.setInterval(() => {
+  const q = appMode === 'battle' ? engine.getQte() : null;
+  if (!q) {
+    if (!qteBtn.classList.contains('is-hit')) qteBtn.hidden = true;
+    qteShownAt = 0;
+    return;
+  }
+  if (qteBtn.hidden) {
+    qteShownAt = performance.now();
+    qteBtn.style.left = `${q.x * 100}%`;
+    qteBtn.style.top = `${q.y * 100}%`;
+    qteBtn.querySelector('b')!.textContent = engine.getSave().lang === 'en' ? 'JUMP!' : 'ZIPLA!';
+    qteBtn.hidden = false;
+  }
+  const frac = Math.max(0, Math.min(1, q.left / 1.5));
+  (qteBtn.querySelector('#qteTimer') as SVGCircleElement).style.strokeDashoffset = String(276.5 * (1 - frac));
+  void qteShownAt;
+}, 40);
+
 let padRaf = 0;
 /** Rings around VUR / SAVUN: the white ring shrinks onto the gold (perfect) and green (good) bands. */
 function ensurePadLoop(): void {
@@ -3413,6 +3537,7 @@ const BOSS_SLOT_TEXT = {
   mini: { tr: 'Ara Boss (5. Dalga)', en: 'Mini Boss (Wave 5)' },
   chapter: { tr: 'Bölüm Bossu (10. Dalga)', en: 'Chapter Boss (Wave 10)' },
   final: { tr: 'Sezon Finali', en: 'Season Finale' },
+  special: { tr: 'Özel Boss', en: 'Special Boss' },
 } as const;
 const BESTIARY_BOSSES: BestiaryEnemyEntry[] = BOSSES.map((b) => {
   const t = TRAIT_TEXT[b.trait];
@@ -3424,8 +3549,8 @@ const BESTIARY_BOSSES: BestiaryEnemyEntry[] = BOSSES.map((b) => {
     tint: b.tint,
     nameTr: b.nameTr,
     nameEn: b.nameEn,
-    badgeTr: `Sezon ${b.season} • ${slot.tr}`,
-    badgeEn: `Season ${b.season} • ${slot.en}`,
+    badgeTr: b.season === 0 ? (b.nameTr === 'Buz Ejderi' ? 'Gizli • Donmuş Mağara' : slot.tr) : `Sezon ${b.season} • ${slot.tr}`,
+    badgeEn: b.season === 0 ? (b.nameTr === 'Buz Ejderi' ? 'Secret • Frozen Cave' : slot.en) : `Season ${b.season} • ${slot.en}`,
     statsTr: `Boss • ${t.tagTr}`,
     statsEn: `Boss • ${t.tagEn}`,
     descTr: b.trait === 'none' ? 'Bu diyarın en güçlü hükümdarı.' : t.tr,
@@ -4379,8 +4504,8 @@ function renderPets(): void {
   const isTr = save.lang === 'tr';
   $('petsTitle').textContent = isTr ? 'EVCİL DOSTLAR' : 'PETS';
   $('petsHint').textContent = isTr
-    ? 'Bir pet seç: kahramanının yanında dolaşır ve sana kalıcı bir bonus verir.'
-    : 'Pick a pet: it follows your hero and grants a permanent bonus.';
+    ? 'Bir pet seç: kalıcı bonus verir, savaşta her tur düşmana vurur ve birkaç turda bir ultisini kullanır.'
+    : 'Pick a pet: permanent bonus, it hits a foe every turn and uses its ultimate every few turns.';
   const owned = save.ownedPets ?? [];
   petsList.innerHTML = PETS.map((p) => {
     const has = owned.includes(p.id);
@@ -4391,6 +4516,7 @@ function renderPets(): void {
     let btn: string;
     if (active) btn = `<button type="button" class="pet-btn pet-btn--active" data-pet-equip="${p.id}">${isTr ? '✓ Yanında' : '✓ Following'}</button>`;
     else if (has) btn = `<button type="button" class="pet-btn pet-btn--use" data-pet-equip="${p.id}">${isTr ? 'Yanına Al' : 'Equip'}</button>`;
+    else if (p.earnOnly) btn = `<button type="button" class="pet-btn pet-btn--locked" disabled>${isTr ? '🔒 Donmuş Mağara’da' : '🔒 Frozen Cave'}</button>`;
     else
       btn = `<button type="button" class="pet-btn pet-btn--buy${p.premium ? ' is-premium' : ''}${afford ? '' : ' is-short'}" data-pet-buy="${p.id}"${afford ? '' : ' data-short="1"'}>${curIcon}<span>${priceTxt}</span></button>`;
     return `<div class="pet-card${active ? ' is-active' : ''}${p.premium ? ' is-premium' : ''}">
@@ -4398,6 +4524,7 @@ function renderPets(): void {
       <div class="pet-info">
         <div class="pet-name">${isTr ? p.nameTr : p.nameEn}${p.premium ? ' <span class="pet-premium">PREMIUM</span>' : ''}</div>
         <div class="pet-bonus">${isTr ? p.bonusTr : p.bonusEn}</div>
+        <div class="pet-ult">${isTr ? 'Savaşır · Ulti' : 'Fights · Ult'}: <b style="color:${PET_COMBAT[p.id].color}">${isTr ? PET_COMBAT[p.id].ultTr : PET_COMBAT[p.id].ultEn}</b></div>
       </div>
       ${btn}
     </div>`;
@@ -4454,7 +4581,23 @@ function showWaveEvent(ev: WaveEvent): void {
   $('eventDesc').textContent = tr ? ev.descTr : ev.descEn;
   $('evHero').className = `pf-hero ev-hero ev-hero--${ev.kind}`;
   $('eventIco').classList.remove('is-opening', 'is-burst');
-  if (ev.kind === 'trap') {
+  if (ev.kind === 'trap' && ev.variant && ev.variant !== 'bridge') {
+    const em = ev.variant === 'swamp' ? '🐸' : ev.variant === 'rocks' ? '🪨' : '🕯️';
+    $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--${ev.variant}"><span>${em}</span></div>`;
+  } else if (ev.kind === 'cave' || ev.kind === 'dragon') {
+    $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--${ev.kind}"><span>${ev.kind === 'cave' ? '🧊' : '🐉'}</span></div>`;
+  } else if (ev.kind === 'potion') {
+    $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--potion"><span>🧪</span><i></i><i></i><i></i></div>`;
+  } else if (ev.kind === 'loot' && ev.relics?.[0]) {
+    const rd = getRelic(ev.relics[0]);
+    $('eventIco').innerHTML = rd ? `<div class="ev-relic"><img src="./assets/gear/${rd.icon}.png" alt="" style="filter:hue-rotate(${rd.hue}deg) drop-shadow(0 0 14px rgba(255,80,80,.6))" /></div>` : MERCHANT_PX;
+  } else if (ev.kind === 'secret') {
+    $('eventIco').innerHTML = `<div class="ev-secret">${MERCHANT_PX}<div class="ev-secret-row">${(ev.relics ?? [])
+      .map((id) => getRelic(id))
+      .filter(Boolean)
+      .map((rd) => `<img src="./assets/gear/${rd!.icon}.png" alt="" style="filter:hue-rotate(${rd!.hue}deg)" title="${tr ? rd!.nameTr : rd!.nameEn}" />`)
+      .join('')}</div></div>`;
+  } else if (ev.kind === 'trap') {
     $('eventIco').innerHTML = `<canvas class="ev-trap-cv" width="186" height="138"></canvas>`;
     const cv = $('eventIco').querySelector('canvas') as HTMLCanvasElement;
     whenTrapReady(() => drawTrapScene(cv, 'closed', engine.getSave().selectedHero, 0));
@@ -4474,8 +4617,17 @@ function showWaveEvent(ev: WaveEvent): void {
     const b = document.createElement('button');
     b.type = 'button';
     const last = i === ev.choices.length - 1 && ev.choices.length > 1;
-    b.className = 'ev-choice' + (i === 0 ? ' is-primary' : last && ev.kind === 'merchant' ? ' is-skip' : '');
+    b.className = 'ev-choice' + (i === 0 ? ' is-primary' : last && ev.kind !== 'chest' && ev.kind !== 'trap' ? ' is-skip' : '');
+    // Secret merchant: show each relic's upside / downside under its button
+    if (ev.kind === 'secret' && ev.relics?.[i]) {
+      const rd = getRelic(ev.relics[i]);
+      if (rd) b.title = tr ? `+ ${rd.plusTr} / − ${rd.minusTr}` : `+ ${rd.plusEn} / − ${rd.minusEn}`;
+    }
     b.innerHTML = fmt(tr ? c.labelTr : c.labelEn);
+    if (ev.kind === 'secret' && ev.relics?.[i]) {
+      const rd = getRelic(ev.relics[i]);
+      if (rd) b.innerHTML += `<small class="ev-relic-note">▲ ${tr ? rd.plusTr : rd.plusEn}<br>▼ ${tr ? rd.minusTr : rd.minusEn}</small>`;
+    }
     b.addEventListener('click', () => {
       const hpBefore = engine.getHudSnapshot().heroHp;
       const msg = engine.resolveWaveEvent(i);
@@ -4483,7 +4635,7 @@ function showWaveEvent(ev: WaveEvent): void {
       const art = $('eventIco');
       // Trap: hero-specific jump / fall animation, the outcome text waits for it
       const trapCv = ev.kind === 'trap' ? (art.querySelector('canvas') as HTMLCanvasElement | null) : null;
-      const trapAnim = !!trapCv && i === 0;
+      const trapAnim = !!trapCv && i === 0 && (!ev.variant || ev.variant === 'bridge');
       if (trapCv && trapAnim) {
         const fell = engine.getHudSnapshot().heroHp < hpBefore;
         animateTrap(trapCv, fell ? 'fail' : 'success', engine.getSave().selectedHero);
@@ -4984,7 +5136,7 @@ window.setInterval(() => {
 })();
 // ───────────────────────── Gem revive, profile, ball skins, mailbox, patch notes ─────────────────────────
 const GEM_REVIVE_COST = 60;
-const PATCH_ID = '2026-12-tower';
+const PATCH_ID = '2026-12-cave';
 
 interface MailDef {
   id: string;
@@ -5101,8 +5253,8 @@ function maybeShowPatchNotes(): void {
   if (save.seenPatch === PATCH_ID) return;
   const tr = save.lang !== 'en';
   const notes = tr
-    ? ['Kahramanlar Kulesi: 60 kat, her 5 katta boss ve kayıt noktası, her pazartesi sıfırlanır', 'Dünya Boss’u: tüm krallık aynı dev boss’a vuruyor, haftalık sandıklar ve sıralama', 'Yıldız Uyanışı: kahramanlara III, IV ve V. uyanış, yeni auralar', 'Yeni bölge: Kavurucu Çöl (Sezon 8) — piramitler, mumyalar, Altın Sfenks']
-    : ['Tower of Heroes: 60 floors, a boss and checkpoint every 5, resets every Monday', 'World Boss: the whole kingdom fights one giant, weekly chests and ranking', 'Star Awakening: tiers III, IV and V for every hero, new auras', 'New region: Scorching Desert (Season 8) — pyramids, mummies, the Golden Sphinx'];
+    ? ['GİZLİ BÖLÜM: Buzul Vadi’de buz çatlayabilir… Donmuş Mağara, Buz Ejderi ve yavru ejder pet!', 'Petler artık savaşıyor: her tur vuruyor, her birinin kendi ultisi var', 'Yeni olaylar: Gizemli İksir, Eşya Düştü (al/bırak), Gizli Tüccar, 4 farklı tuzak', 'Yukarıdan dalan yaratıklar: ekranda çıkan ZIPLA! tuşuna yetiş', 'Eşsiz silahlar (Kan Kılıcı…) kendi ultileriyle; okçulara Ok, büyücülere Mana Kristali', 'Kahraman hikâyeleri ve özel bosslar (S2 Bölüm 4: Buz Cadısı Morva)', 'Animasyonlar daha sakin, sandığın kapağı artık açılıyor']
+    : ['SECRET AREA: the ice may crack in the Glacier Valley… Frozen Cave, Ice Dragon and a baby dragon pet!', 'Pets now fight: they hit every turn and each has its own ultimate', 'New events: Mystery Potion, Item Drop (take/leave), Secret Merchant, 4 kinds of traps', 'Diving creatures: catch the JUMP! button when it pops up', 'Unique weapons (Blood Sword…) with their own ultimates; Arrows for archers, Mana Crystals for casters', 'Hero stories and special bosses (S2 Ch4: Morva the Frost Witch)', 'Calmer animations, and the chest lid finally opens'];
   const layer = document.createElement('div');
   layer.id = 'patchLayer';
   layer.className = 'mode-layer';

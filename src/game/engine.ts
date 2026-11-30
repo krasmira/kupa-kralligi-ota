@@ -5,8 +5,11 @@ import { applyAscension, applySPerk, ascensionStatMult, canSImbue, cardStars, ro
 import { decorateEnemies, getChapterModifiers, has as hasBh, type ChapterModifier } from './modifiers';
 import { BLEED_MULT, HERO_STATUS, POISON_ATK_PER_STACK, ROOT_MULT, bleedThreshold, emptyBoosts, st, type StatusBoosts } from './status';
 import { ArcheryGame } from './archery';
-import { applyPetToBuild, getPet, petMaxHpMult, petWaveRegenPct } from './pets';
-import { BOSSES, pickSpecies, pickBoss, getSpecies, type CombatRole } from './species';
+import { PET_COMBAT, applyPetToBuild, getPet, petMaxHpMult, petWaveRegenPct, type PetId } from './pets';
+import { getRelic, randomRelics, rollPotion } from './relics';
+import { UNIQUES, type UniqueId } from './uniques';
+import { st as stStatus } from './status';
+import { BOSSES, getBossByName, pickSpecies, pickBoss, getSpecies, type CombatRole } from './species';
 import { audio } from './audio';
 import {
   CHAPTERS,
@@ -84,9 +87,13 @@ import {
   type ModeResult,
 } from './types';
 
-export type WaveEventKind = 'chest' | 'trap' | 'merchant';
+export type WaveEventKind = 'chest' | 'trap' | 'merchant' | 'potion' | 'loot' | 'secret' | 'cave' | 'dragon';
 export interface WaveEvent {
   kind: WaveEventKind;
+  /** trap flavour: bridge | swamp | rocks | altar */
+  variant?: string;
+  /** loot / secret merchant: relic ids on offer */
+  relics?: string[];
   titleTr: string;
   titleEn: string;
   descTr: string;
@@ -118,7 +125,7 @@ const POUR_ROW1_Y = 232;
 const POUR_ROW2_Y = 430;
 
 /** Global battle tempo (1 = original speed). */
-const GAME_TEMPO = 1.35;
+const GAME_TEMPO = 1.0; // was 1.35 — players asked for calmer, more readable animations
 
 const SKILL_CARD_ATK_PER_LV = 0.06;
 /** Enemy melee wind-up (game seconds) — the parry tell. */
@@ -912,6 +919,15 @@ export class OriginalCupEngine {
     this.scrollX = 0;
     pixelFx.clear();
     this.runGoldEarned = 0;
+    this.runRelics = [];
+    this.caveStep = 0;
+    this.caveSeenThisRun = false;
+    this.caveLoot = { gold: 0, gems: 0, stones: 0 };
+    this.heroFrozenTurns = 0;
+    this.petTurns = 0;
+    this.petActedThisTurn = false;
+    this.qte = null;
+    this.qteNextAt = 0;
     this.runGemsEarned = 0;
     this.superEnergy = 0;
     this.runHeroCardWon = null;
@@ -930,6 +946,8 @@ export class OriginalCupEngine {
       const it = this.save.gear[slot];
       if (it && it.equipped !== false && it.sPerk) applySPerk(it.sPerk, this.build, this.stBoost);
     }
+    const uq = this.getEquippedUnique();
+    if (uq) UNIQUES[uq].apply(this.build);
     this.masteryStars = this.getHeroMasteryStars(this.save.selectedHero);
     this.freeRerolls = this.masteryStars >= 8 ? 1 : 0;
     this.pickedSkills = {};
@@ -1131,6 +1149,12 @@ export class OriginalCupEngine {
     this.meleeDashPhase = 'none';
     this.meleeAttackerId = null;
 
+    if (this.caveStep > 0) {
+      this.signpostLabel = this.save.lang === 'tr' ? 'MAĞARA' : 'CAVE';
+      this.spawnCaveWave();
+      this.emitHud(true);
+      return;
+    }
     if (this.gameMode === 'worldboss') {
       this.waveKind = 'boss';
       this.spawnWorldBoss();
@@ -1403,7 +1427,7 @@ export class OriginalCupEngine {
 
   /** This week's world boss species. */
   getWorldBossSpecies(): (typeof BOSSES)[number] {
-    const finals = BOSSES.filter((b) => b.slot === 'final');
+    const finals = BOSSES.filter((b) => b.slot === 'final' && b.season >= 1);
     return finals[weekIndex() % finals.length];
   }
 
@@ -2847,7 +2871,7 @@ export class OriginalCupEngine {
     // Preserve all unspent balls into the next wave!
     this.cupBalls = Math.max(0, this.cupBalls);
     this.seedCupInsideBalls(Math.min(22, Math.max(5, this.cupBalls)));
-    this.beginWalkToStage(this.stage + 1);
+    this.beginWalkToStage(this.caveStep > 0 ? this.stage : this.stage + 1);
   }
 
   // Meta Upgrades & Progression
@@ -2987,6 +3011,8 @@ export class OriginalCupEngine {
     if (!Array.isArray(this.save.gearBag)) this.save.gearBag = [];
     const bagCopy: OwnedGearItem = createOwnedGearItem(slot, item.rarity, item.level);
     bagCopy.rune = item.rune ? { ...item.rune } : rollGearRune(slot, item.rarity);
+    bagCopy.sPerk = item.sPerk;
+    bagCopy.unique = item.unique;
     this.save.gearBag.unshift(bagCopy);
     item.equipped = false;
     this.syncHeroHpAfterGearChange();
@@ -3006,6 +3032,8 @@ export class OriginalCupEngine {
     if (cur && cur.equipped !== false) {
       const swapped: OwnedGearItem = createOwnedGearItem(cur.slot, cur.rarity, cur.level);
       swapped.rune = cur.rune ? { ...cur.rune } : rollGearRune(cur.slot, cur.rarity);
+      swapped.sPerk = cur.sPerk;
+      swapped.unique = cur.unique;
       this.save.gearBag.unshift(swapped);
     }
     this.save.gear[bagItem.slot] = {
@@ -3015,6 +3043,8 @@ export class OriginalCupEngine {
       cards: cur?.cards ?? 0,
       equipped: true,
       rune: bagItem.rune ? { ...bagItem.rune } : rollGearRune(bagItem.slot, bagItem.rarity),
+      sPerk: bagItem.sPerk,
+      unique: bagItem.unique,
     };
     this.syncHeroHpAfterGearChange();
     this.persist();
@@ -3345,6 +3375,7 @@ export class OriginalCupEngine {
     }
     // Base tempo: battles play ~35% faster than before (x2 still doubles on top).
     const dt = rawDt * this.speedMultiplier * timeScale * GAME_TEMPO * (1 + Math.min(0.6, this.stBoost.haste));
+    this.updateQte();
     pixelFx.update(dt);
 
     // Game-Feel Smooth Trauma-Squared Summed-Sine Shake (no noisy per-frame random jitter!)
@@ -3701,6 +3732,10 @@ export class OriginalCupEngine {
       return;
     }
     if (aliveEnemies.length === 0 && this.projectiles.length === 0 && this.droppedBalls.length === 0) {
+      if (this.caveStep > 0) {
+        this.onCaveWaveCleared();
+        return;
+      }
       if (this.gameMode !== 'chapters') {
         const max = modeMaxStages(this.gameMode);
         if (this.gameMode === 'tower') {
@@ -3931,8 +3966,13 @@ export class OriginalCupEngine {
           this.shotDelay = 0.16;
         }
       } else {
+        if (!this.petActedThisTurn) {
+          this.petActedThisTurn = true;
+          this.petAct();
+        }
         this.turnTimer -= dt;
         if (this.turnTimer <= 0) {
+          this.petActedThisTurn = false;
           this.turn = 'enemy';
           this.activeEnemyIdx = 0;
           this.turnTimer = 0.28;
@@ -4098,6 +4138,15 @@ export class OriginalCupEngine {
           this.waitingForStrike = !this.autoBattle;
           this.strikeBarPos = 0.12;
           this.strikeBarDir = 1;
+          if (this.heroFrozenTurns > 0) {
+            this.heroFrozenTurns -= 1;
+            this.shotsLeft = 0;
+            this.waitingForStrike = false;
+            this.turnTimer = 0.7;
+            this.petActedThisTurn = true;
+            this.spawnParticles(this.heroX, GROUND_Y - 40, '#A5F3FC', 14, 120);
+            this.floatingTexts.push({ x: this.heroX + 6, y: GROUND_Y - 100, vy: -24, text: this.save.lang === 'tr' ? 'DONDUN! Tur geçti' : 'FROZEN! Turn skipped', color: '#A5F3FC', scale: 1, life: 1, maxLife: 1 });
+          }
           this.emitHud(true);
         }
       }
@@ -4565,6 +4614,12 @@ export class OriginalCupEngine {
       if (attacker.hp <= 0) this.killEnemy(attacker);
     }
 
+    // Ice Dragon: its blows can freeze you solid (skip your next turn)
+    if (attacker && attacker.nameTr === 'Buz Ejderi' && this.heroHp > 0 && this.heroFrozenTurns === 0 && Math.random() < 0.25) {
+      this.heroFrozenTurns = 1;
+      this.spawnParticles(this.heroX, GROUND_Y - 50, '#A5F3FC', 18, 160);
+      this.skillText(this.save.lang === 'tr' ? 'DONDURULDUN!' : 'FROZEN SOLID!', '#A5F3FC');
+    }
     if (this.heroHp <= 0 && sk.cheatDeath > 0) {
       sk.cheatDeath--;
       this.heroHp = Math.round(this.heroMaxHp * 0.4);
@@ -5516,12 +5571,364 @@ export class OriginalCupEngine {
     return true;
   }
 
+  // ── Frozen Cave (secret area) ──
+  /** 0 = not in the cave; 1/2 = cave waves; 3 = Ice Dragon fight */
+  private caveStep = 0;
+  private caveSeenThisRun = false;
+  private caveLoot = { gold: 0, gems: 0, stones: 0 };
+  /** Hero frozen solid: skips this many turns */
+  private heroFrozenTurns = 0;
+  private petTurns = 0;
+  private petActedThisTurn = false;
+
+  isInCave(): boolean {
+    return this.caveStep > 0;
+  }
+
+  /** Ice-cave enemies: tougher season-2 creatures, or the Ice Dragon itself. */
+  private spawnCaveWave(): void {
+    const tr = this.save.lang === 'tr';
+    const chap = Math.max(16, this.save.chapter);
+    const scale = this.getEnemyDifficultyScale(chap, 8) * 1.2;
+    if (this.caveStep >= 3) {
+      const bsp = getBossByName('Buz Ejderi');
+      if (!bsp) return;
+      const hp = Math.round(440 * scale * 1.5);
+      this.waveKind = 'boss';
+      this.enemies.push({
+        id: this.nextId++, kind: 'boss_golem', speciesId: bsp.id, isBoss: true, nameTr: bsp.nameTr, nameEn: bsp.nameEn,
+        x: 332 + 215, homeX: 332, y: GROUND_Y + 20, hp, maxHp: hp, atk: Math.round(30 * scale * 0.95),
+        scale: 1.55 * bsp.scaleMult, ranged: false, frozen: false, burning: 0, hitFlash: 0, attackAnim: 0, walkPhase: 0, dead: false, deathAlpha: 1,
+      });
+      this.callbacks.onToast(tr ? 'BUZ EJDERİ UYANDI! Vuruşları seni dondurabilir!' : 'THE ICE DRAGON AWAKENS! Its blows can freeze you!');
+      return;
+    }
+    this.waveKind = 'normal';
+    const count = this.caveStep === 1 ? 3 : 2;
+    const slots = [{ x: 292, y: GROUND_Y + 16 }, { x: 334, y: GROUND_Y - 10 }, { x: 372, y: GROUND_Y + 22 }];
+    const roles: CombatRole[] = ['skeleton', 'orc', 'imp'];
+    for (let i = 0; i < count; i++) {
+      const k = roles[(i + this.caveStep) % roles.length];
+      const sp = pickSpecies(chap, 8, i, k);
+      const hpBase = (k === 'orc' ? 98 : k === 'skeleton' ? 76 : 62) * sp.hpMult;
+      const atkBase = (k === 'orc' ? 18 : k === 'skeleton' ? 15 : 14) * sp.atkMult;
+      const slot = slots[i % slots.length];
+      this.enemies.push({
+        id: this.nextId++, kind: k as EnemyKind, speciesId: sp.id, isBoss: false, nameTr: sp.nameTr, nameEn: sp.nameEn,
+        x: slot.x + 215, homeX: k === 'imp' ? Math.max(346, slot.x) : slot.x, y: slot.y,
+        hp: Math.round(hpBase * scale), maxHp: Math.round(hpBase * scale), atk: Math.round(atkBase * scale),
+        scale: (k === 'orc' ? 1.12 : 0.96) * sp.scaleMult, ranged: k === 'imp', frozen: false, burning: 0, hitFlash: 0, attackAnim: 0,
+        walkPhase: i * 1.4, dead: false, deathAlpha: 1,
+      });
+    }
+    if (this.caveStep === 2) {
+      // Icicles break off the ceiling: a guaranteed ZIPLA! right away
+      this.qte = { until: this.elapsedSec + 1.4, x: 0.25 + Math.random() * 0.5, y: 0.2 + Math.random() * 0.2, done: false };
+      this.callbacks.onToast(tr ? 'Tavandan buz sarkıtları düşüyor! ZIPLA!' : 'Icicles are falling from the ceiling! JUMP!');
+    } else this.callbacks.onToast(tr ? 'Donmuş Mağara · Buz yaratıkları!' : 'Frozen Cave · Ice creatures!');
+  }
+
+  /** A cave wave fell: loot, then deeper — or the dragon question. */
+  private onCaveWaveCleared(): void {
+    const tr = this.save.lang === 'tr';
+    const gm = this.getGoldMultiplier();
+    const step = this.caveStep;
+    this.caveLoot.gold += Math.round((150 + this.save.chapter * 30) * gm);
+    this.caveLoot.gems += 20;
+    if (step >= 3) {
+      // Dragon slain: the egg!
+      this.caveLoot.gems += 100;
+      this.caveLoot.stones += 3;
+      const owned = (this.save.ownedPets ??= []);
+      const newEgg = !owned.includes('icedragon');
+      if (newEgg) owned.push('icedragon');
+      this.payCaveLoot();
+      this.caveStep = 0;
+      this.callbacks.onToast(
+        newEgg
+          ? tr ? 'Ejderin yumurtası çatladı… YAVRU BUZ EJDERİ senin! (Petler’den kuşan)' : 'The dragon egg hatched… a BABY ICE DRAGON is yours! (equip it in Pets)'
+          : tr ? 'Buz Ejderi yenildi! Hazine senin.' : 'Ice Dragon defeated! The hoard is yours.',
+      );
+      this.finishWaveRewards();
+      return;
+    }
+    if (step === 1) {
+      this.caveStep = 2;
+      this.finishWaveRewards();
+      return;
+    }
+    // step 2 cleared → shop, then the dragon question
+    this.finishWaveRewards();
+    this.pendingEvent = {
+      kind: 'dragon',
+      titleTr: 'Uyuyan Ejder',
+      titleEn: 'The Sleeping Dragon',
+      descTr: 'Mağaranın dibinde dev bir Buz Ejderi uyuyor. Altında parlayan bir yumurta var… Uyandırmak ister misin?',
+      descEn: 'At the bottom of the cave a huge Ice Dragon sleeps on a glowing egg… Wake it up?',
+      choices: [
+        { labelTr: 'Uyandır! (boss)', labelEn: 'Wake it! (boss)' },
+        { labelTr: 'Ganimetle çık', labelEn: 'Leave with the loot' },
+      ],
+    };
+    this.callbacks.onWaveEvent?.(this.pendingEvent);
+  }
+
+  private payCaveLoot(): void {
+    const l = this.caveLoot;
+    this.save.gold += l.gold;
+    this.save.gems += l.gems;
+    this.save.sStones = (this.save.sStones ?? 0) + l.stones;
+    this.runGoldEarned += l.gold;
+    this.runGemsEarned += l.gems;
+    this.caveLoot = { gold: 0, gems: 0, stones: 0 };
+    this.persist();
+  }
+
+  /** The pet's own attack (every hero turn) and ultimate (every few turns). */
+  private petAct(): void {
+    const id = this.save.activePet as PetId | null | undefined;
+    if (!id || !PET_COMBAT[id]) return;
+    const alive = this.enemies.filter((e) => !e.dead);
+    if (!alive.length) return;
+    const kit = PET_COMBAT[id];
+    const tr = this.save.lang === 'tr';
+    const base = this.computeHeroBaseStats(this.save.selectedHero);
+    const atk = base.atk * this.build.atkMult;
+    this.petTurns += 1;
+    const px = this.heroX - 42;
+    const py = GROUND_Y - 30;
+    const zap = (e: CombatEnemy, mult: number, color: string): void => {
+      if (e.dead) return;
+      const d = Math.max(1, Math.round(atk * mult));
+      e.hp -= d;
+      e.hitFlash = 1;
+      this.spawnParticles(e.x, e.y - 40 * e.scale, color, 8, 150);
+      this.floatingTexts.push({ x: e.x + 10, y: e.y - 70 * e.scale, vy: -30, text: `-${d}`, color, scale: 0.85, life: 0.7, maxLife: 0.7 });
+      if (e.hp <= 0) this.killEnemy(e);
+    };
+    if (this.petTurns % kit.ultEvery !== 0) {
+      const t = alive[Math.floor(Math.random() * alive.length)];
+      this.spawnSparks(px, py, kit.color, 5, 120);
+      zap(t, kit.hitPct, kit.color);
+      return;
+    }
+    // Ultimate
+    this.floatingTexts.push({ x: px + 20, y: GROUND_Y - 104, vy: -24, text: tr ? kit.ultTr : kit.ultEn, color: kit.color, scale: 1.05, life: 1, maxLife: 1 });
+    this.spawnRing(px, py, kit.color, 60, 0.4);
+    void haptics.light();
+    switch (id) {
+      case 'bee':
+        for (let i = 0; i < 3; i++) zap(alive[i % alive.length], kit.hitPct * 1.5, kit.color);
+        break;
+      case 'snail': {
+        const sh = Math.round(this.heroMaxHp * 0.12);
+        this.skShieldHp += sh;
+        this.skillText(tr ? `+${sh} KALKAN` : `+${sh} SHIELD`, kit.color);
+        break;
+      }
+      case 'crow': {
+        zap(alive[0], kit.hitPct * 3, kit.color);
+        const g = Math.round((10 + this.save.chapter * 3) * this.getGoldMultiplier());
+        this.save.gold += g;
+        this.runGoldEarned += g;
+        break;
+      }
+      case 'emberskull':
+        for (const e of alive) {
+          e.burning = Math.max(e.burning, 3);
+          zap(e, kit.hitPct * 1.5, kit.color);
+        }
+        break;
+      case 'ghost': {
+        const h = Math.round(this.heroMaxHp * 0.1);
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + h);
+        this.skillText(`+${h}`, kit.color);
+        break;
+      }
+      case 'eye': {
+        const t = alive.reduce((a, b) => (b.hp > a.hp ? b : a), alive[0]);
+        zap(t, kit.hitPct * 6, kit.color);
+        break;
+      }
+      case 'wolf':
+        this.build.atkMult += 0.03;
+        zap(alive[0], kit.hitPct * 2, kit.color);
+        this.skillText(tr ? '+%3 SALDIRI' : '+3% ATK', kit.color);
+        break;
+      case 'seabird':
+        zap(alive[alive.length - 1], kit.hitPct * 4, kit.color);
+        break;
+      case 'golddragon':
+        for (const e of alive) zap(e, kit.hitPct * 2.5, kit.color);
+        break;
+      case 'phoenix': {
+        const h = Math.round(this.heroMaxHp * 0.08);
+        this.heroHp = Math.min(this.heroMaxHp, this.heroHp + h);
+        for (const e of alive) {
+          e.burning = Math.max(e.burning, 2);
+          zap(e, kit.hitPct * 1.5, kit.color);
+        }
+        break;
+      }
+      case 'icedragon':
+        for (const e of alive) {
+          if (!e.isBoss || Math.random() < 0.5) e.frozen = true;
+          zap(e, kit.hitPct * 2.5, kit.color);
+        }
+        break;
+    }
+  }
+
+  /** Relics picked up this run (shown as icons in the HUD). */
+  runRelics: string[] = [];
+
+  /** Swooping-flyer dodge prompt: active while not null. */
+  private qte: { until: number; x: number; y: number; done: boolean } | null = null;
+  private qteNextAt = 0;
+
+  getQte(): { x: number; y: number; left: number } | null {
+    if (!this.qte || this.qte.done) return null;
+    return { x: this.qte.x, y: this.qte.y, left: Math.max(0, this.qte.until - this.elapsedSec) };
+  }
+
+  /** Player tapped ZIPLA! in time. */
+  resolveQte(): boolean {
+    if (!this.qte || this.qte.done || this.elapsedSec > this.qte.until) return false;
+    this.qte.done = true;
+    const tr = this.save.lang === 'tr';
+    const balls = 3 + Math.floor(Math.random() * 4);
+    this.cupBalls += balls;
+    this.floatingTexts.push({ x: this.heroX + 8, y: GROUND_Y - 110, vy: -30, text: tr ? `ZIPLADIN! +${balls} top` : `DODGED! +${balls} balls`, color: '#86EFAC', scale: 1.05, life: 1, maxLife: 1 });
+    this.spawnSparks(this.heroX, GROUND_Y - 90, '#A5F3FC', 14, 220);
+    audio.playPegPing();
+    void haptics.medium();
+    return true;
+  }
+
+  /** Called every frame: spawns / expires the swooping-flyer prompt during the walk between waves. */
+  private updateQte(): void {
+    if (this.qte) {
+      if (!this.qte.done && this.elapsedSec > this.qte.until) {
+        this.qte.done = true;
+        const dmg = Math.max(1, Math.round(this.heroMaxHp * 0.1));
+        this.heroHp = Math.max(1, this.heroHp - dmg);
+        this.heroHitFlash = 1;
+        this.shakeMag = Math.max(this.shakeMag, 6);
+        const tr = this.save.lang === 'tr';
+        this.floatingTexts.push({ x: this.heroX + 8, y: GROUND_Y - 100, vy: -30, text: tr ? `Pençelendin! -${dmg}` : `Clawed! -${dmg}`, color: '#F87171', scale: 1, life: 0.9, maxLife: 0.9 });
+        void haptics.heavy();
+        this.emitHud(true);
+      }
+      if (this.qte.done && this.elapsedSec > this.qte.until + 0.6) this.qte = null;
+      return;
+    }
+    if (this.phase !== 'walk' || this.autoBattle || this.gameMode === 'arena' || this.gameMode === 'worldboss' || this.stage < 2) return;
+    if (this.qteNextAt === 0) this.qteNextAt = this.elapsedSec + 2 + Math.random() * 3;
+    if (this.elapsedSec < this.qteNextAt) return;
+    this.qteNextAt = this.elapsedSec + 20 + Math.random() * 25;
+    if (Math.random() > 0.45) return;
+    // somewhere random, but never under the HUD or the hero
+    this.qte = { until: this.elapsedSec + 1.5, x: 0.18 + Math.random() * 0.64, y: 0.22 + Math.random() * 0.3, done: false };
+    const tr = this.save.lang === 'tr';
+    this.callbacks.onToast(tr ? 'Yukarıdan bir yaratık dalıyor! ZIPLA!' : 'Something dives from above! JUMP!');
+    void haptics.light();
+  }
+
+  /** Take a relic: apply its effects to this run. */
+  private takeRelic(id: string): string {
+    const def = getRelic(id);
+    if (!def) return '';
+    const hpMult = def.apply(this.build);
+    if (hpMult !== 1) {
+      const ratio = this.heroHp / Math.max(1, this.heroMaxHp);
+      this.heroMaxHp = Math.max(1, Math.round(this.heroMaxHp * hpMult));
+      this.heroHp = Math.max(1, Math.round(this.heroMaxHp * ratio));
+    }
+    this.runRelics.push(id);
+    audio.playBuyCard();
+    void haptics.success();
+    const tr = this.save.lang === 'tr';
+    return tr ? `${def.nameTr} kuşanıldı! ${def.plusTr}. (${def.minusTr})` : `${def.nameEn} equipped! ${def.plusEn}. (${def.minusEn})`;
+  }
+
   private maybeRollWaveEvent(): void {
     this.pendingEvent = null;
+    if (this.caveStep > 0) return;
+    // Secret: a crack in the ice (snowy season only, once per run)
+    const season = Math.floor((this.save.chapter - 1) / 15) + 1;
+    if (this.gameMode === 'chapters' && season === 2 && !this.caveSeenThisRun && this.stage >= 2 && this.stage <= 7 && Math.random() < 0.015) {
+      this.caveSeenThisRun = true;
+      this.pendingEvent = {
+        kind: 'cave',
+        titleTr: 'Buzdaki Yarık',
+        titleEn: 'A Crack in the Ice',
+        descTr: 'Ayaklarının altındaki buz çatladı… Aşağıda mavi ışıklı bir mağara var. GİZLİ BÖLÜM: daha çok ganimet, güçlü yaratıklar ve belki daha fazlası. İnmek ister misin?',
+        descEn: 'The ice cracked under your feet… a blue-lit cave lies below. SECRET AREA: more loot, tough creatures and maybe more. Go down?',
+        choices: [
+          { labelTr: 'Mağaraya in!', labelEn: 'Go down!' },
+          { labelTr: 'Yoluna devam et', labelEn: 'Keep going' },
+        ],
+      };
+      this.callbacks.onWaveEvent?.(this.pendingEvent);
+      return;
+    }
     // Not before the first wave, not right before the boss
     if (this.gameMode === 'arena' || this.gameMode === 'worldboss' || this.stage < 2 || (this.gameMode === 'chapters' && this.stage >= STAGES_PER_CHAPTER - 1) || Math.random() > 0.3) return;
     const r = Math.random();
-    const kind: WaveEventKind = r < 0.42 ? 'chest' : r < 0.7 ? 'trap' : 'merchant';
+    const kind: WaveEventKind = r < 0.24 ? 'chest' : r < 0.46 ? 'trap' : r < 0.6 ? 'merchant' : r < 0.74 ? 'potion' : r < 0.91 ? 'loot' : 'secret';
+    if (kind === 'trap') {
+      this.pendingEvent = this.makeTrapEvent();
+      this.callbacks.onWaveEvent?.(this.pendingEvent);
+      return;
+    }
+    if (kind === 'potion') {
+      this.pendingEvent = {
+        kind,
+        titleTr: 'Gizemli İksir',
+        titleEn: 'Mysterious Potion',
+        descTr: 'Yerde fokurdayan bir şişe… Etiketi yok. Ne yapacağı bilinmiyor. İçecek misin?',
+        descEn: 'A bubbling bottle on the ground… no label. Nobody knows what it does. Drink it?',
+        choices: [
+          { labelTr: 'İç! (risk al)', labelEn: 'Drink! (risky)' },
+          { labelTr: 'Bırak, dokunma', labelEn: 'Leave it' },
+        ],
+      };
+      this.callbacks.onWaveEvent?.(this.pendingEvent);
+      return;
+    }
+    if (kind === 'loot' || kind === 'secret') {
+      const offers = randomRelics(kind === 'loot' ? 1 : 3, this.runRelics);
+      if (!offers.length) return;
+      const tr = this.save.lang === 'tr';
+      this.pendingEvent =
+        kind === 'loot'
+          ? {
+              kind,
+              relics: [offers[0].id],
+              titleTr: 'Eşya Düştü!',
+              titleEn: 'Item Drop!',
+              descTr: `${offers[0].nameTr}\n▲ ${offers[0].plusTr}\n▼ ${offers[0].minusTr}`,
+              descEn: `${offers[0].nameEn}\n▲ ${offers[0].plusEn}\n▼ ${offers[0].minusEn}`,
+              choices: [
+                { labelTr: 'Al ve kuşan', labelEn: 'Take & equip' },
+                { labelTr: 'Bırak', labelEn: 'Leave it' },
+              ],
+            }
+          : {
+              kind,
+              relics: offers.map((o) => o.id),
+              titleTr: 'Gizli Tüccar',
+              titleEn: 'Secret Merchant',
+              descTr: 'Gölgelerden biri fısıldıyor: “Bunlar hiçbir dükkânda yok…” Bu koşu boyunca geçerli.',
+              descEn: 'A voice from the shadows: “You won’t find these in any shop…” Lasts this run.',
+              choices: [
+                ...offers.map((o) => ({ labelTr: `${o.nameTr} (${o.price} top)`, labelEn: `${o.nameEn} (${o.price} balls)` })),
+                { labelTr: tr ? 'Hiçbiri' : 'Nothing', labelEn: 'Nothing' },
+              ],
+            };
+      this.callbacks.onWaveEvent?.(this.pendingEvent);
+      return;
+    }
     const ev: WaveEvent =
       kind === 'chest'
         ? {
@@ -5532,7 +5939,7 @@ export class OriginalCupEngine {
             descEn: 'You found an old chest by the road. What could be inside?',
             choices: [{ labelTr: 'Sandığı Aç', labelEn: 'Open It' }],
           }
-        : kind === 'trap'
+        : (kind as WaveEventKind) === 'trap'
           ? {
               kind,
               titleTr: 'Tuzak!',
@@ -5560,6 +5967,23 @@ export class OriginalCupEngine {
     this.callbacks.onWaveEvent?.(ev);
   }
 
+  private makeTrapEvent(): WaveEvent {
+    const variants = ['bridge', 'swamp', 'rocks', 'altar'];
+    const v = variants[Math.floor(Math.random() * variants.length)];
+    const base = { kind: 'trap' as const, variant: v };
+    if (v === 'swamp')
+      return { ...base, titleTr: 'Zehirli Bataklık', titleEn: 'Poison Swamp', descTr: 'Yol yeşil, fokurdayan bir bataklıktan geçiyor. İçinden yürü ya da dolaş.', descEn: 'The road runs through a bubbling green swamp. Wade through or go around.',
+        choices: [{ labelTr: 'İçinden geç (%60 şans)', labelEn: 'Wade through (60%)' }, { labelTr: 'Dolaş (-8 top)', labelEn: 'Go around (-8 balls)' }] };
+    if (v === 'rocks')
+      return { ...base, titleTr: 'Kaya Yağmuru!', titleEn: 'Rockfall!', descTr: 'Tepeden kayalar yuvarlanıyor! Koşarak geçebilir ya da durulmasını bekleyebilirsin.', descEn: 'Rocks are tumbling down! Sprint through or wait it out.',
+        choices: [{ labelTr: 'Koş! (%55 şans)', labelEn: 'Sprint! (55%)' }, { labelTr: 'Bekle (can %10 yenilenmez)', labelEn: 'Wait (skip 10% heal)' }] };
+    if (v === 'altar')
+      return { ...base, titleTr: 'Lanetli Sunak', titleEn: 'Cursed Altar', descTr: 'Kara bir sunak parlıyor. Dua edersen ya güç verir ya da canını yakar.', descEn: 'A dark altar glows. Pray, and it either empowers you or burns you.',
+        choices: [{ labelTr: 'Dua et (%50 şans)', labelEn: 'Pray (50%)' }, { labelTr: 'Uzak dur', labelEn: 'Stay away' }] };
+    return { ...base, titleTr: 'Tuzak!', titleEn: 'Trap!', descTr: 'Önündeki köprü çürük görünüyor. Atlamayı dene ya da dolaş.', descEn: 'The bridge ahead looks rotten. Try to jump it or go around.',
+      choices: [{ labelTr: 'Atla (%50 şans)', labelEn: 'Jump (50%)' }, { labelTr: 'Dolaş (-6 top)', labelEn: 'Go Around (-6 balls)' }] };
+  }
+
   /** Applies the player's choice for the pending event and returns a short result line. */
   resolveWaveEvent(choice: number): string {
     const ev = this.pendingEvent;
@@ -5583,6 +6007,88 @@ export class OriginalCupEngine {
         this.save.gems += gems;
         this.runGemsEarned += gems;
         msg = tr ? `Şanslısın! +${gems} elmas!` : `Lucky! +${gems} gems!`;
+      }
+    } else if (ev.kind === 'trap' && ev.variant && ev.variant !== 'bridge') {
+      const v = ev.variant;
+      const gm = this.getGoldMultiplier();
+      if (choice === 0) {
+        const odds = v === 'swamp' ? 0.6 : v === 'rocks' ? 0.55 : 0.5;
+        if (Math.random() < odds) {
+          if (v === 'altar') {
+            this.build.atkMult += 0.2;
+            msg = tr ? 'Sunak seni kutsadı! +%20 saldırı.' : 'The altar blessed you! +20% ATK.';
+          } else {
+            const gold = Math.round((20 + this.save.chapter * 5) * gm);
+            this.save.gold += gold;
+            this.runGoldEarned += gold;
+            msg = v === 'swamp' ? (tr ? `Bataklıktan temiz çıktın, çamurda +${gold} altın buldun!` : `Made it through, and found +${gold} gold in the mud!`) : tr ? `Kayaların arasından sıyrıldın! +${gold} altın.` : `You dodged every rock! +${gold} gold.`;
+          }
+        } else {
+          const pct = v === 'rocks' ? 0.2 : v === 'altar' ? 0.15 : 0.12;
+          const dmg = Math.max(1, Math.round(this.heroMaxHp * pct));
+          this.heroHp = Math.max(1, this.heroHp - dmg);
+          this.heroHitFlash = 1;
+          if (v === 'swamp') {
+            this.build.atkMult = Math.max(0.3, this.build.atkMult - 0.05);
+            msg = tr ? `Zehirlendin! -${dmg} can, -%5 saldırı.` : `Poisoned! -${dmg} HP, -5% ATK.`;
+          } else msg = v === 'rocks' ? (tr ? `Bir kaya çarptı! -${dmg} can.` : `A rock hit you! -${dmg} HP.`) : tr ? `Sunak canını yaktı! -${dmg} can.` : `The altar burned you! -${dmg} HP.`;
+        }
+      } else if (v === 'swamp') {
+        this.cupBalls = Math.max(0, this.cupBalls - 8);
+        msg = tr ? 'Bataklığı dolaştın (-8 top).' : 'You went around the swamp (-8 balls).';
+      } else msg = tr ? 'Güvenli olanı seçtin.' : 'You played it safe.';
+    } else if (ev.kind === 'cave') {
+      if (choice === 0) {
+        this.caveStep = 1;
+        this.caveLoot = { gold: 0, gems: 0, stones: 0 };
+        msg = tr ? 'Halata tutunup aşağı indin… Donmuş Mağara’dasın!' : 'You climbed down the rope… welcome to the Frozen Cave!';
+      } else msg = tr ? 'Yarığı geride bıraktın.' : 'You left the crack behind.';
+    } else if (ev.kind === 'dragon') {
+      if (choice === 0) {
+        this.caveStep = 3;
+        msg = tr ? 'Ejderin burnuna dokundun… GÖZLERİ AÇILDI!' : 'You poked the dragon’s snout… ITS EYES OPEN!';
+      } else {
+        const l = { ...this.caveLoot };
+        this.payCaveLoot();
+        this.caveStep = 0;
+        msg = tr ? `Sessizce çıktın: +${l.gold} altın, +${l.gems} elmas.` : `You sneaked out: +${l.gold} gold, +${l.gems} gems.`;
+      }
+    } else if (ev.kind === 'potion') {
+      if (choice === 0) {
+        const o = rollPotion();
+        msg = tr ? o.tr : o.en;
+        if (o.id === 'atk') this.build.atkMult += 0.3;
+        else if (o.id === 'hp') {
+          const add = Math.round(this.heroMaxHp * 0.35);
+          this.heroMaxHp += add;
+          this.heroHp += add;
+        } else if (o.id === 'heal') this.heroHp = this.heroMaxHp;
+        else if (o.id === 'crit') this.build.critChance = Math.min(0.9, this.build.critChance + 0.15);
+        else if (o.id === 'steal') this.build.lifestealPct += 0.1;
+        else if (o.id === 'gold') {
+          const gold = Math.round((40 + this.save.chapter * 8) * this.getGoldMultiplier());
+          this.save.gold += gold;
+          this.runGoldEarned += gold;
+          msg += tr ? ` +${gold} altın` : ` +${gold} gold`;
+        } else if (o.id === 'poison') {
+          const dmg = Math.round(this.heroHp * 0.3);
+          this.heroHp = Math.max(1, this.heroHp - dmg);
+          this.heroHitFlash = 1;
+        } else if (o.id === 'weak') this.build.atkMult = Math.max(0.3, this.build.atkMult - 0.12);
+        else if (o.id === 'frog') this.cupBalls = Math.max(0, this.cupBalls - 10);
+        if (o.good) void haptics.success();
+        else void haptics.heavy();
+      } else msg = tr ? 'Şişeyi yerinde bıraktın. Belki de iyi oldu…' : 'You left the bottle. Maybe for the best…';
+    } else if (ev.kind === 'loot') {
+      msg = choice === 0 && ev.relics?.[0] ? this.takeRelic(ev.relics[0]) : tr ? 'Eşyayı yerde bıraktın.' : 'You left the item.';
+    } else if (ev.kind === 'secret') {
+      const id = ev.relics?.[choice];
+      const def = id ? getRelic(id) : undefined;
+      if (!def) msg = tr ? 'Tüccar gölgelere karıştı…' : 'The merchant melts into the shadows…';
+      else if (this.cupBalls < def.price) msg = tr ? 'Yeterli topun yok.' : 'Not enough balls.';
+      else {
+        this.cupBalls -= def.price;
+        msg = this.takeRelic(def.id);
       }
     } else if (ev.kind === 'trap') {
       if (choice === 0) {
@@ -5697,6 +6203,59 @@ export class OriginalCupEngine {
   }
 
   /** ⚡ Super ability: a hero-themed blast that hits every enemy on the field. */
+  getEquippedUnique(): UniqueId | null {
+    const w = this.save.gear.weapon;
+    return w && w.equipped !== false && w.unique && w.unique in UNIQUES ? (w.unique as UniqueId) : null;
+  }
+
+  /** Unique weapon ultimates (replace the normal SÜPER). */
+  private useUniqueUlt(id: UniqueId, alive: CombatEnemy[]): void {
+    const tr = this.save.lang === 'tr';
+    const u = UNIQUES[id];
+    const base = this.computeHeroBaseStats(this.save.selectedHero);
+    const atk = base.atk * this.build.atkMult;
+    this.heroAttackAnim = 1;
+    this.shakeMag = Math.max(this.shakeMag, 14);
+    this.hitStopTimer = Math.max(this.hitStopTimer, 0.1);
+    this.flashScreen(0.4);
+    this.floatingTexts.push({ x: this.heroX + 40, y: GROUND_Y - 116, vy: -22, text: tr ? u.ultTr : u.ultEn, color: u.color, scale: 1.4, life: 1.3, maxLife: 1.3 });
+    if (id === 'blood') {
+      const cost = Math.max(1, Math.round(this.heroHp * 0.3));
+      this.heroHp = Math.max(1, this.heroHp - cost);
+      this.heroHitFlash = 1;
+      this.floatingTexts.push({ x: this.heroX, y: GROUND_Y - 80, vy: -30, text: `-${cost}`, color: '#EF4444', scale: 1.1, life: 0.9, maxLife: 0.9 });
+      for (const e of alive) {
+        this.spawnParticles(e.x, e.y - 40, '#DC2626', 16, 220);
+        e.shieldUp = false;
+        this.hitEnemy(e, Math.round(atk * 5), true);
+      }
+    } else if (id === 'frost') {
+      for (const e of alive) {
+        e.frozen = true;
+        this.spawnParticles(e.x, e.y - 40, '#A5F3FC', 14, 180);
+        e.shieldUp = false;
+        this.hitEnemy(e, Math.round(atk * 3), true);
+      }
+    } else if (id === 'storm') {
+      for (let i = 0; i < 7; i++) {
+        const live = this.enemies.filter((e) => !e.dead);
+        if (!live.length) break;
+        const e = live[Math.floor(Math.random() * live.length)];
+        pixelFx.spawn('small-explosion', e.x, e.y - 6, { scale: 0.6, speed: 1.6 });
+        this.spawnParticles(e.x, e.y - 60, '#FDE047', 8, 260);
+        this.hitEnemy(e, Math.round(atk * 1.3), Math.random() < 0.5);
+      }
+    } else {
+      const target = alive.reduce((a, b) => (b.hp > a.hp ? b : a), alive[0]);
+      pixelFx.spawn('small-explosion', target.x, target.y - 6, { scale: 1.1, speed: 1.1 });
+      this.spawnRing(target.x, target.y - 40, '#FB923C', 120, 0.5);
+      target.shieldUp = false;
+      stStatus(target).stun = Math.max(stStatus(target).stun, 1);
+      this.hitEnemy(target, Math.round(atk * 6), true);
+    }
+    this.emitHud(true);
+  }
+
   useSuper(): boolean {
     if (this.phase !== 'combat' || this.superEnergy < 100) return false;
     const alive = this.enemies.filter((e) => !e.dead);
@@ -5705,6 +6264,11 @@ export class OriginalCupEngine {
     audio.unlock();
     audio.playFanfare();
     void haptics.success();
+    const uq = this.getEquippedUnique();
+    if (uq) {
+      this.useUniqueUlt(uq, alive);
+      return true;
+    }
     const base = this.computeHeroBaseStats(this.save.selectedHero);
     const dmg = Math.round(base.atk * this.build.atkMult * 2.6);
     this.heroAttackAnim = 1;
@@ -5760,6 +6324,7 @@ export class OriginalCupEngine {
       walkElapsed: this.walkElapsed,
       heroId: this.save.selectedHero,
       heroAscension: this.save.ascension?.[this.save.selectedHero] ?? 0,
+      cave: this.caveStep > 0,
       heroX: this.heroX,
       heroHp: this.heroHp,
       heroMaxHp: this.heroMaxHp,
@@ -5826,6 +6391,7 @@ export class OriginalCupEngine {
 
   private getModeLabel(): string | undefined {
     const tr = this.save.lang === 'tr';
+    if (this.caveStep > 0) return this.caveStep >= 3 ? (tr ? 'BUZ EJDERİ' : 'ICE DRAGON') : tr ? `DONMUŞ MAĞARA ${this.caveStep}/2` : `FROZEN CAVE ${this.caveStep}/2`;
     if (this.gameMode === 'tower') {
       const floor = this.towerStart + Math.max(1, this.stage) - 1 + (this.phase === 'shop' ? 1 : 0);
       return tr ? `KAT ${Math.min(TOWER_MAX_FLOOR, floor)}/${TOWER_MAX_FLOOR}` : `FLOOR ${Math.min(TOWER_MAX_FLOOR, floor)}/${TOWER_MAX_FLOOR}`;

@@ -212,7 +212,7 @@ export const TRAIT_TEXT: Record<SpeciesTrait, { tr: string; en: string; tagTr: s
 };
 
 // ───────────────────────── Bosses (21) ─────────────────────────
-export type BossSlot = 'mini' | 'chapter' | 'final';
+export type BossSlot = 'mini' | 'chapter' | 'final' | 'special';
 export interface BossSpecies extends EnemySpecies {
   slot: BossSlot;
   variant: number;
@@ -247,6 +247,13 @@ const BOSS_ROWS: BossRow[] = [
   [8, 'mini', 'centaur', 'gold', 1.4, 'Çöl Süvari Reisi', 'Desert Rider Chief', 'swift'],
   [8, 'chapter', 'twinOgre', 'gold', 1.35, 'Kum Titanı', 'Sand Titan', 'brute'],
   [8, 'final', 'bGolem1', 'gold', 1.1, 'Altın Sfenks', 'Golden Sphinx', 'armored'],
+  // Season 0 = never picked by chance. Secret / hand-placed bosses:
+  [0, 'special', 'bDragon5', 'frost', 1.12, 'Buz Ejderi', 'Ice Dragon', 'armored'],
+  [0, 'special', 'witch', 'frost', 1.6, 'Buz Cadısı Morva', 'Morva the Frost Witch', 'healer'],
+  [0, 'special', 'vampire', 'blood', 1.5, 'Kan Kontu', 'Blood Count', 'vampire'],
+  [0, 'special', 'treant', 'shadow', 1.6, 'Kara Kök', 'Blackroot', 'regen'],
+  [0, 'special', 'sorcerer', 'violet', 1.7, 'Rüzgâr Büyücüsü Zefir', 'Zephyr the Wind Mage', 'swift'],
+  [0, 'special', 'twinOgre', 'abyss', 1.4, 'Derinlik Devi', 'Deep Giant', 'brute'],
 ];
 
 const variantCounter = new Map<string, number>();
@@ -275,7 +282,25 @@ export const BOSSES: BossSpecies[] = BOSS_ROWS.map(([season, slot, look, tint, s
 for (const b of BOSSES) BY_ID.set(b.id, b);
 
 /** Wave 5 = mini-boss, wave 10 = chapter boss (season final on chapter 15). Rotates every chapter. */
+/** Hand-placed chapter bosses so chapters don't repeat (chapter → boss name). */
+const SPECIAL_CHAPTER_BOSS: Record<number, string> = {
+  7: 'Kara Kök',
+  19: 'Buz Cadısı Morva', // Sezon 2 · Bölüm 4
+  27: 'Rüzgâr Büyücüsü Zefir',
+  38: 'Kan Kontu',
+  52: 'Derinlik Devi',
+};
+
+export function getBossByName(nameTr: string): BossSpecies | undefined {
+  return BOSSES.find((b) => b.nameTr === nameTr);
+}
+
 export function pickBoss(chapter: number, isMajor: boolean): BossSpecies {
+  const special = isMajor ? SPECIAL_CHAPTER_BOSS[chapter] : undefined;
+  if (special) {
+    const b = getBossByName(special);
+    if (b) return b;
+  }
   const season = Math.min(8, Math.floor((chapter - 1) / 15) + 1);
   const seasonChapter = ((chapter - 1) % 15) + 1;
   const slot: BossSlot = isMajor ? (seasonChapter === 15 ? 'final' : 'chapter') : 'mini';

@@ -17,7 +17,8 @@ export type PetId =
   | 'wolf'
   | 'seabird'
   | 'golddragon'
-  | 'phoenix';
+  | 'phoenix'
+  | 'icedragon';
 
 export interface PetDef {
   id: PetId;
@@ -30,6 +31,8 @@ export interface PetDef {
   /** Shown on the buy button for real-money pets (store price). */
   priceLabel?: string;
   premium: boolean;
+  /** Can't be bought — only found (Ice Dragon: hatched from the Frozen Cave egg) */
+  earnOnly?: boolean;
   look: { kind: EnemyKind; chapter: number; tint: string; scale: number; fly: boolean };
 }
 
@@ -152,7 +155,41 @@ export const PETS: PetDef[] = [
     premium: true,
     look: { kind: 'imp', chapter: 76, tint: 'invert(0.35) sepia(1) saturate(5) hue-rotate(-28deg) brightness(1.6)', scale: 0.5, fly: true },
   },
+  {
+    id: 'icedragon',
+    nameTr: 'Yavru Buz Ejderi',
+    nameEn: 'Baby Ice Dragon',
+    bonusTr: 'Dondurma şansı +%8 ve saldırı +%6',
+    bonusEn: 'Freeze chance +8% and attack +6%',
+    cost: 0,
+    currency: 'gems',
+    premium: true,
+    earnOnly: true,
+    look: { kind: 'imp', chapter: 61, tint: 'hue-rotate(170deg) saturate(0.9) brightness(1.25)', scale: 0.5, fly: true },
+  },
 ];
+
+/** Pets fight too: a small hit every turn + their own ultimate every few turns. */
+export interface PetCombat {
+  hitPct: number; // % of hero ATK per turn
+  ultEvery: number; // hero turns between ultimates
+  ultTr: string;
+  ultEn: string;
+  color: string;
+}
+export const PET_COMBAT: Record<PetId, PetCombat> = {
+  bee: { hitPct: 0.1, ultEvery: 4, ultTr: 'İĞNE FIRTINASI', ultEn: 'STINGER STORM', color: '#FDE047' },
+  snail: { hitPct: 0.08, ultEvery: 5, ultTr: 'KABUK KALKANI', ultEn: 'SHELL GUARD', color: '#5EEAD4' },
+  crow: { hitPct: 0.1, ultEvery: 4, ultTr: 'ALTIN GAGA', ultEn: 'GOLDEN BEAK', color: '#FBBF24' },
+  emberskull: { hitPct: 0.12, ultEvery: 4, ultTr: 'ATEŞ TOPU', ultEn: 'FIREBALL', color: '#FB923C' },
+  ghost: { hitPct: 0.08, ultEvery: 4, ultTr: 'RUH ŞİFASI', ultEn: 'SPIRIT MEND', color: '#86EFAC' },
+  eye: { hitPct: 0.1, ultEvery: 5, ultTr: 'ÖLÜM BAKIŞI', ultEn: 'DEATH GAZE', color: '#C084FC' },
+  wolf: { hitPct: 0.14, ultEvery: 4, ultTr: 'ULUMA', ultEn: 'HOWL', color: '#E2E8F0' },
+  seabird: { hitPct: 0.12, ultEvery: 4, ultTr: 'DALIŞ', ultEn: 'DIVE BOMB', color: '#7DD3FC' },
+  golddragon: { hitPct: 0.16, ultEvery: 4, ultTr: 'ALTIN NEFES', ultEn: 'GOLDEN BREATH', color: '#FDE047' },
+  phoenix: { hitPct: 0.15, ultEvery: 5, ultTr: 'YENİDEN DOĞUŞ', ultEn: 'REBIRTH FLAME', color: '#FB923C' },
+  icedragon: { hitPct: 0.16, ultEvery: 4, ultTr: 'BUZ NEFESİ', ultEn: 'FROST BREATH', color: '#A5F3FC' },
+};
 
 const BY_ID = new Map(PETS.map((p) => [p.id, p]));
 export function getPet(id: string | null | undefined): PetDef | undefined {
@@ -179,6 +216,10 @@ export function applyPetToBuild(b: RunBuild, id: string | null | undefined): voi
       break;
     case 'seabird':
       b.gateBoost += 0.8; // +20% wave balls (gateBoost × 0.25)
+      break;
+    case 'icedragon':
+      b.freezeChance = Math.min(0.7, b.freezeChance + 0.08);
+      b.atkMult += 0.06;
       break;
     case 'golddragon':
       b.atkMult += 0.12;

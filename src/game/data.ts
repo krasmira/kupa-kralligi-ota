@@ -1,3 +1,4 @@
+import { rollUnique } from './uniques';
 import type { IconName } from '../ui/icons';
 import type {
   GearItem,
@@ -1972,6 +1973,7 @@ export function createOwnedGearItem(slot: GearSlot, rarity: Rarity, level = 1): 
     rarity,
     level,
     rune: rollGearRune(slot, rarity),
+    unique: rollUnique(slot, rarity),
   };
 }
 

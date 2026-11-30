@@ -43,6 +43,8 @@ export interface OwnedGearItem {
   rune: GearRune;
   /** S-Gear perk id (see progression.ts) */
   sPerk?: string;
+  /** Unique weapon id (see uniques.ts) */
+  unique?: string;
 }
 
 export type TalentId = 'atk' | 'hp' | 'armor' | 'startBalls' | 'goldGain' | 'crit';
@@ -101,6 +103,8 @@ export interface GearItem {
   rune?: GearRune; // Rolled slot-appropriate rune substat
   /** S-Gear perk id (see progression.ts) */
   sPerk?: string;
+  /** Unique weapon id (see uniques.ts) */
+  unique?: string;
 }
 
 export interface SaveData {

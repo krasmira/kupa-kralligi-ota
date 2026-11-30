@@ -348,10 +348,19 @@ export function iconSvg(name: IconName, className = 'g-ico'): string {
  * A Lv.1 SIRADAN item looks like basic worn iron, while YAYGIN -> NADİR -> EPİK -> EFSANEVİ
  * transform in material, gem color, magical runes, wings/horns, and radiant aura!
  */
+let weaponArt = 'weapon';
+/** The weapon slot's art follows the selected hero: sword / arrows / mana crystal. */
+export function setWeaponArt(prefix: string): void {
+  weaponArt = prefix;
+}
+export function gearArtSrc(slot: string, rarity: string): string {
+  return `./assets/gear/${slot === 'weapon' ? weaponArt : slot}_${rarity}.png`;
+}
+
 export function gearIconSvg(
   slot: 'weapon' | 'armor' | 'helm' | 'boots' | 'ring' | 'amulet',
   rarity: 'common' | 'rare' | 'epic' | 'legendary' | 'mythic',
   className = 'g-ico g-ico--lg',
 ): string {
-  return `<span class="${className} vec-rpg-ico gear-tier-ico gear-tier-ico--${rarity}" aria-hidden="true"><img class="gear-hd-img" src="./assets/gear/${slot}_${rarity}.png" alt="" draggable="false" /></span>`;
+  return `<span class="${className} vec-rpg-ico gear-tier-ico gear-tier-ico--${rarity}" aria-hidden="true"><img class="gear-hd-img" src="${gearArtSrc(slot, rarity)}" alt="" draggable="false" /></span>`;
 }

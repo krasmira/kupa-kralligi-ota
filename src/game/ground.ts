@@ -503,19 +503,27 @@ export function drawPixelCabin(ctx: CanvasRenderingContext2D, x: number, groundY
   ctx.ellipse(x + w / 2, groundY, w * 0.5, 7 * p, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.drawImage(cabinCanvas, Math.round(x), Math.round(groundY - h), w, h);
-  // Chimney smoke: chunky pixel puffs (no soft circles)
-  for (let i = 0; i < 4; i++) {
-    const t = (((time * 0.3 + i / 4) % 1) + 1) % 1;
-    const sz = Math.round((3 + t * 5)) * p;
-    const sx = Math.round((x + 54 * p + Math.sin((t + i) * 5) * 5 * p) / p) * p;
-    const sy = Math.round((groundY - h - t * 34 * p) / p) * p;
-    ctx.globalAlpha = 0.7 * (1 - t);
-    ctx.fillStyle = '#3f3f46';
-    ctx.fillRect(sx - sz / 2 - p, sy - sz / 2 - p, sz + 2 * p, sz + 2 * p);
-    ctx.fillStyle = '#d4d4d8';
-    ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
-    ctx.fillStyle = '#f4f4f5';
-    ctx.fillRect(sx - sz / 2, sy - sz / 2, sz / 2, sz / 2);
+  // Chimney smoke: soft rounded pixel clouds that rise, swell, drift with the wind and fade
+  const cx0 = x + 54 * p;
+  const cy0 = groundY - h + 2 * p;
+  for (let i = 0; i < 6; i++) {
+    const t = (((time * 0.22 + i / 6) % 1) + 1) % 1;
+    const r = (2 + t * 6) * p; // radius grows as it rises
+    const px0 = cx0 + t * t * 26 * p + Math.sin(time * 1.3 + i * 2.1) * 2 * p;
+    const py0 = cy0 - t * 46 * p;
+    const a = t < 0.12 ? t / 0.12 : 1 - (t - 0.12) / 0.88;
+    ctx.globalAlpha = 0.55 * a;
+    // pixel disc: rows of rects (rounded silhouette)
+    const step = p;
+    for (let yy = -r; yy <= r; yy += step) {
+      const half = Math.sqrt(Math.max(0, r * r - yy * yy));
+      const lx = Math.round((px0 - half) / p) * p;
+      const rx = Math.round((px0 + half) / p) * p;
+      const ry = Math.round((py0 + yy) / p) * p;
+      ctx.fillStyle = yy < -r * 0.35 ? '#f8fafc' : yy < r * 0.4 ? '#e2e8f0' : '#cbd5e1';
+      ctx.fillRect(lx, ry, Math.max(p, rx - lx), step);
+    }
   }
+  ctx.globalAlpha = 1;
   ctx.restore();
 }

@@ -5,6 +5,7 @@
 import { audio } from '../game/audio';
 import { haptics } from '../game/haptics';
 import { openTopLayer, closeTopLayer } from './dialogs';
+import { gearArtSrc } from './icons';
 
 export interface ChestOpenInfo {
   kind: 'silver' | 'gold';
@@ -53,7 +54,7 @@ function ensureDom(): HTMLDialogElement {
       <div class="co-glow" aria-hidden="true"></div>
       <canvas class="co-fx" id="coFx" aria-hidden="true"></canvas>
       <div class="co-title" id="coTitle"></div>
-      <div class="co-chest-wrap" id="coChestWrap"><img class="co-chest" id="coChest" alt="" draggable="false" /><div class="co-chest-shine"></div></div>
+      <div class="co-chest-wrap" id="coChestWrap"><div class="co-chest-inner" aria-hidden="true"></div><img class="co-chest co-chest--body" id="coChest" alt="" draggable="false" /><img class="co-chest co-chest--lid" id="coChestLid" alt="" draggable="false" /><div class="co-chest-beam" aria-hidden="true"></div><div class="co-chest-shine"></div></div>
       <div class="co-hint" id="coHint"></div>
       <div class="co-flash" aria-hidden="true"></div>
       <div class="co-card" id="coCard">
@@ -111,12 +112,13 @@ function open(): void {
   burst(Math.round(70 * big), 1, true);
   audio.playFanfare();
   void haptics.heavy();
+  // lid swings open first (step 4), then the item card flies out (step 5)
   window.setTimeout(() => {
     setStep(5);
     audio.playBuyCard();
     void haptics.success();
     if (info && info.rarity !== 'common') window.setTimeout(() => burst(Math.round(26 * big), 0.8, true, 0.42), 260);
-  }, 520);
+  }, 1100);
 }
 
 function close(): void {
@@ -228,11 +230,13 @@ export function playChestOpening(i: ChestOpenInfo): Promise<void> {
   const st = $('coStage');
   st.className = `co-stage co-stage--${i.kind} co-r--${i.rarity}`;
   st.style.setProperty('--co-col', i.color);
-  ($('coChest') as HTMLImageElement).src = i.kind === 'gold' ? './assets/ui/royal-chest-hd.png' : './assets/ui/silver-chest-hd.png';
+  const chestSrc = i.kind === 'gold' ? './assets/ui/royal-chest-hd.png' : './assets/ui/silver-chest-hd.png';
+  ($('coChest') as HTMLImageElement).src = chestSrc;
+  ($('coChestLid') as HTMLImageElement).src = chestSrc;
   $('coTitle').textContent = i.kind === 'gold' ? (tr ? 'ALTIN SANDIK' : 'GOLD CHEST') : tr ? 'GÜMÜŞ SANDIK' : 'SILVER CHEST';
   $('coHint').textContent = tr ? 'DOKUN!' : 'TAP!';
   $('coRibbon').textContent = i.rarityName.toLocaleUpperCase(tr ? 'tr-TR' : 'en-US');
-  ($('coItemImg') as HTMLImageElement).src = `./assets/gear/${i.slot}_${i.rarity}.png`;
+  ($('coItemImg') as HTMLImageElement).src = gearArtSrc(i.slot, i.rarity);
   $('coItemName').textContent = i.itemName;
   const stars = i.stars ?? { common: 1, rare: 2, epic: 3, legendary: 4 }[i.rarity];
   $('coStars').innerHTML = '★'.repeat(stars);

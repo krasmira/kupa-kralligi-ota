@@ -63,6 +63,8 @@ export interface OriginalCupRenderState {
   heroId: HeroId;
   /** Ascension tier of the active hero (0..2) — draws an aura */
   heroAscension?: number;
+  /** Inside the secret Frozen Cave */
+  cave?: boolean;
   heroX: number;
   heroHp: number;
   heroMaxHp: number;
@@ -726,6 +728,7 @@ export class OriginalCupRenderer {
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.focusX, -GROUND_Y);
       this.drawPaintedSurfaceBiome(ctx, state);
+      if (state.cave) this.drawCaveTint(ctx);
       this.drawWorldActors(ctx, state);
       ctx.restore();
 
@@ -781,6 +784,7 @@ export class OriginalCupRenderer {
 
     // Post: biome colour grade + vignette (one cached bitmap), then impact flash
     if (cam && state.phase !== 'shop') this.drawGradeAndVignette(ctx, state.chapter);
+    if (state.cave && state.phase !== 'shop') this.drawCaveOverlay(ctx, state.time);
     if (state.screenFlash && state.screenFlash > 0.01) this.drawScreenFlash(ctx, state.screenFlash, state.screenFlashColor || '#FFFFFF');
 
     ctx.restore();
@@ -886,6 +890,60 @@ export class OriginalCupRenderer {
     const cw = ctx.canvas.width, ch = ctx.canvas.height;
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.gradeCache.c, 0, 0, cw, ch);
+    ctx.restore();
+  }
+
+  /** Frozen Cave: icy darkness over the backdrop only (characters stay bright). */
+  private drawCaveTint(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    const g = ctx.createLinearGradient(0, 0, 0, ch);
+    g.addColorStop(0, 'rgba(4, 14, 36, 0.9)');
+    g.addColorStop(0.5, 'rgba(8, 36, 78, 0.72)');
+    g.addColorStop(1, 'rgba(6, 22, 50, 0.55)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, cw, ch);
+    // cold blue glow along the floor
+    const r = ctx.createRadialGradient(cw / 2, ch * 0.55, 10, cw / 2, ch * 0.55, cw * 0.7);
+    r.addColorStop(0, 'rgba(120, 210, 255, 0.22)');
+    r.addColorStop(1, 'rgba(120, 210, 255, 0)');
+    ctx.fillStyle = r;
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.restore();
+  }
+
+  /** Frozen Cave: dark icy tint, stalactites hanging from the top, drifting ice dust. */
+  private drawCaveOverlay(ctx: CanvasRenderingContext2D, time: number): void {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const cw = ctx.canvas.width, ch = ctx.canvas.height;
+    const k = cw / STAGE_W;
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    void ch;
+    // Stalactites (pixel steps)
+    const px = Math.max(2, Math.round(3 * k));
+    for (let i = 0; i < 14; i++) {
+      const x = ((i * 53 + 17) % STAGE_W) * k;
+      const len = (24 + ((i * 37) % 46)) * k;
+      const w = (10 + ((i * 13) % 12)) * k;
+      for (let y = 0; y < len; y += px) {
+        const t = y / len;
+        const half = Math.max(px / 2, (w / 2) * (1 - t));
+        ctx.fillStyle = t < 0.15 ? '#0b2547' : t < 0.7 ? '#5fa8d3' : '#cdeeff';
+        ctx.fillRect(Math.round(x - half), Math.round(y), Math.round(half * 2), px);
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.fillRect(Math.round(x - px), 0, px, Math.round(len * 0.6));
+    }
+    // Ice dust
+    ctx.fillStyle = 'rgba(200, 240, 255, 0.75)';
+    for (let i = 0; i < 26; i++) {
+      const x = (((i * 71 + time * (8 + (i % 5) * 3)) % STAGE_W) + STAGE_W) % STAGE_W;
+      const y = (((i * 113 + time * (14 + (i % 4) * 6)) % STAGE_H) + STAGE_H) % STAGE_H;
+      ctx.fillRect(Math.round(x * k), Math.round(y * k), px, px);
+    }
     ctx.restore();
   }
 
