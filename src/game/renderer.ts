@@ -1741,7 +1741,7 @@ export class OriginalCupRenderer {
     if (state.attackFx?.length) this.drawAttackFx(ctx, state);
 
     // Pet companion floats / trots just behind the hero
-    if (state.petId) drawPet(ctx, state.petId, state.heroX - 42, GROUND_Y + 2, state.time, CHAR_SCALE * 2.2 * (1 + 0.04 * ((state.petLevel ?? 1) - 1)));
+    if (state.petId) drawPet(ctx, state.petId, state.heroX - (state.petId === 'icedragon' ? 22 : 42), GROUND_Y + 2, state.time, CHAR_SCALE * 2.2 * (1 + 0.04 * ((state.petLevel ?? 1) - 1)));
 
     // Authentic Cup Heroes Shield Badge + Green HP Bar ABOVE Hero
     this.drawHeroOverheadBar(ctx, state.heroX, GROUND_Y - Math.round(82 * CHAR_SCALE), state.heroHp, state.heroMaxHp, state.heroArmorPct);

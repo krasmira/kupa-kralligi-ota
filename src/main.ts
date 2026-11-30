@@ -4746,7 +4746,7 @@ function showWaveEvent(ev: WaveEvent): void {
   $('eventDesc').textContent = tr ? ev.descTr : ev.descEn;
   $('evHero').className = `pf-hero ev-hero ev-hero--${ev.kind}`;
   $('eventIco').classList.remove('is-opening', 'is-burst');
-  const sceneKind: SceneKind | null = ev.kind === 'cave' ? 'cave' : ev.kind === 'trap' && ev.variant && ev.variant !== 'bridge' ? (ev.variant as SceneKind) : null;
+  const sceneKind: SceneKind | null = ev.kind === 'cave' ? 'cave' : ev.kind === 'trap' ? ((ev.variant && ev.variant !== 'bridge' ? ev.variant : 'bridge') as SceneKind) : null;
   if (sceneKind) {
     $('eventIco').innerHTML = `<canvas class="ev-trap-cv" width="186" height="138"></canvas>`;
     idleEventScene($('eventIco').querySelector('canvas') as HTMLCanvasElement, sceneKind, engine.getSave().selectedHero);
@@ -4808,7 +4808,7 @@ function showWaveEvent(ev: WaveEvent): void {
           cv.dataset.playing = '1';
           const hurt = engine.getHudSnapshot().heroHp < hpBefore || /yakt|zehir|çarptı|burned|poison|hit you/i.test(msg);
           const st: SceneState = i !== 0 ? 'skip' : sceneKind === 'cave' ? 'success' : hurt ? 'fail' : 'success';
-          animateEventScene(cv, sceneKind, st, engine.getSave().selectedHero, sceneKind === 'cave' ? 1400 : 1150);
+          animateEventScene(cv, sceneKind, st, engine.getSave().selectedHero, sceneKind === 'cave' ? 1400 : sceneKind === 'bridge' ? 1600 : 1150);
           if (st === 'fail') void evHaptics.heavy();
           trapAnim = true;
         }
@@ -4857,7 +4857,7 @@ function showWaveEvent(ev: WaveEvent): void {
         void closeTopLayer(dlg);
       });
       box.appendChild(ok);
-      }, opening ? 1250 : trapAnim ? (sceneKind ? 1250 : 900) : 0);
+      }, opening ? 1250 : trapAnim ? (sceneKind === 'bridge' ? 1700 : sceneKind ? 1250 : 900) : 0);
     });
     box.appendChild(b);
   });

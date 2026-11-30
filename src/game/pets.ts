@@ -5,7 +5,6 @@ import { drawFlags } from './drawFlags';
  * Art re-uses the game's own pixel-art creature sprites, shrunk and recoloured.
  */
 import { drawFullBodyEnemy } from './characters';
-import { drawBabyDragon } from './babyDragon';
 import type { EnemyKind, RunBuild } from './types';
 
 export type PetId =
@@ -166,7 +165,7 @@ export const PETS: PetDef[] = [
     currency: 'gems',
     premium: true,
     earnOnly: true,
-    look: { kind: 'imp', chapter: 61, tint: 'hue-rotate(170deg) saturate(0.9) brightness(1.25)', scale: 0.5, fly: true },
+    look: { kind: 'boss_golem', chapter: 61, tint: 'grayscale(1) sepia(0.6) hue-rotate(165deg) saturate(2.2) brightness(2.3) contrast(1.1)', scale: 0.24, fly: false },
   },
 ];
 
@@ -245,19 +244,13 @@ const FACES_RIGHT = new Set(['seabird']);
 export function drawPet(ctx: CanvasRenderingContext2D, id: string | null | undefined, x: number, y: number, time: number, scale = 1): void {
   const pet = getPet(id);
   if (!pet) return;
-  if (pet.id === 'icedragon') {
-    // Baby Ice Dragon: a small version of the cave dragon, flapping beside the hero (faces right)
-    const bob = Math.sin(time * 3.2 + x * 0.01) * 4 * scale - 22 * scale;
-    drawBabyDragon(ctx, x, y + bob, 1.1 * scale, time);
-    return;
-  }
   const L = pet.look;
   const bob = L.fly ? Math.sin(time * 3.2 + x * 0.01) * 4 * scale - 26 * scale : 0;
   ctx.save();
   ctx.translate(x, y + bob);
   if (pet.premium) {
     const g = ctx.createRadialGradient(0, -14 * scale, 2, 0, -14 * scale, 30 * scale);
-    g.addColorStop(0, pet.id === 'phoenix' ? 'rgba(251, 146, 60, 0.55)' : 'rgba(253, 224, 71, 0.55)');
+    g.addColorStop(0, pet.id === 'phoenix' ? 'rgba(251, 146, 60, 0.55)' : pet.id === 'icedragon' ? 'rgba(165, 243, 252, 0.5)' : 'rgba(253, 224, 71, 0.55)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
     ctx.beginPath();

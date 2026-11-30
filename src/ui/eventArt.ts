@@ -67,7 +67,7 @@ export const TRAP_SVG = `<svg viewBox="0 0 220 200" xmlns="http://www.w3.org/200
 <path d="M184 30 l4 9 9 4 -9 4 -4 9 -4 -9 -9 -4 9 -4z" fill="#fff" stroke="${O}" stroke-width="2"/>
 </svg>`;
 
-export const CHEST_ART = `<div class="ev-chest-split"><div class="ev-chest-glow"></div><img class="ev-chest-img ev-chest-body" src="./assets/ui/royal-chest-hd.png" alt="" /><img class="ev-chest-img ev-chest-lid" src="./assets/ui/royal-chest-hd.png" alt="" /></div>`;
+export const CHEST_ART = `<div class="ev-chest-wrap"><div class="ev-chest-rays"></div><img class="ev-chest-img ev-chest-whole" src="./assets/ui/royal-chest-hd.png" alt="" /><i class="ev-chest-spark s1"></i><i class="ev-chest-spark s2"></i><i class="ev-chest-spark s3"></i><i class="ev-chest-spark s4"></i></div>`;
 
 /** Pixel-art versions (game sprite style) — these are what the dialog shows. */
 export const MERCHANT_PX = `<img class="ev-px-img" src="./assets/ui/event-merchant.png" alt="" style="inline-size:140px" />`;

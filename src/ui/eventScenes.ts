@@ -6,7 +6,7 @@
 import { drawFullBodyHero } from '../game/characters';
 import type { HeroId } from '../game/types';
 
-export type SceneKind = 'rocks' | 'swamp' | 'altar' | 'cave';
+export type SceneKind = 'rocks' | 'swamp' | 'altar' | 'cave' | 'bridge';
 export type SceneState = 'closed' | 'success' | 'fail' | 'skip';
 
 const W = 186;
@@ -53,6 +53,84 @@ export function drawEventScene(cv: HTMLCanvasElement, kind: SceneKind, state: Sc
       P(cx + Math.cos(a) * 4 - 0.5, cy + Math.sin(a) * 1.4, 1, 1, '#fde047');
     }
   };
+
+  if (kind === 'bridge') {
+    // dusk sky, far mountains, two cliffs, rope bridge over a spike pit
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#3b2a5c');
+    g.addColorStop(1, '#c2677a');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    for (let x = 0; x < 62; x++) {
+      const m = 18 + Math.round(Math.abs(((x * 0.21) % 2) - 1) * 7 + Math.sin(x * 0.5) * 1.2);
+      P(x, m, 1, groundY - m, '#5b3f6e');
+    }
+    const L = 17, R = 45, mid = (L + R) / 2;
+    // chasm
+    P(L, groundY, R - L, 10, '#1c1424');
+    P(L, groundY + 6, R - L, 4, '#120c18');
+    for (let x = L + 1; x < R - 1; x += 3) { P(x, groundY + 7, 1.6, 3, '#d4d4d8'); P(x + 0.4, groundY + 6, 0.8, 1, '#ffffff'); }
+    // cliffs
+    for (const [x0, x1] of [[0, L], [R, 62]]) {
+      P(x0, groundY, x1 - x0, 10, '#78716c');
+      P(x0, groundY, x1 - x0, 1.4, '#65a30d');
+      P(x0, groundY + 1.4, x1 - x0, 0.6, '#3f6212');
+      const r = rnd(x0 + 3);
+      for (let i = 0; i < 5; i++) P(x0 + 1 + r() * (x1 - x0 - 3), groundY + 3 + r() * 6, 1, 1.6, '#57534e');
+    }
+    // posts
+    for (const px of [L - 1, R]) { P(px, groundY - 7, 1.4, 7, '#5c3b1e'); P(px, groundY - 7, 1.4, 0.6, '#a16207'); }
+    // where the hero stands decides the extra sag
+    let heroX = 8, heroY = groundY, onBridge = false, broken = 0, fallQ = 0;
+    if (state === 'success') heroX = 8 + (54 - 8) * p;
+    else if (state === 'fail') { heroX = 8 + (mid - 8) * Math.min(1, p / 0.45); broken = p > 0.45 ? Math.min(1, (p - 0.45) / 0.2) : 0; fallQ = p > 0.5 ? Math.min(1, (p - 0.5) / 0.4) : 0; }
+    onBridge = heroX > L && heroX < R;
+    const sagAt = (x: number): number => {
+      const t = (x - L) / (R - L);
+      let s0 = Math.sin(t * Math.PI) * 2.2;
+      if (onBridge) s0 += Math.max(0, 1 - Math.abs(x - heroX) / 9) * 2.2 * Math.sin(((heroX - L) / (R - L)) * Math.PI);
+      return s0 + Math.sin(time * 3 + x * 0.4) * 0.25;
+    };
+    // ropes
+    for (let x = L; x < R; x += 0.5) {
+      if (broken > 0 && Math.abs(x - mid) < 4) continue;
+      P(x, groundY - 4 + sagAt(x) * 0.8, 0.6, 0.5, '#d6a76b');
+    }
+    // planks
+    for (let x = L; x < R - 1; x += 2.6) {
+      const c = x + 1;
+      let y = groundY - 0.6 + sagAt(c);
+      if (broken > 0 && Math.abs(c - mid) < 4) {
+        if (state !== 'fail') continue;
+        y += fallQ * 14 + broken * 2; // planks drop into the pit
+        if (y > groundY + 6) continue;
+      }
+      P(x, y, 2, 1.2, '#92400e');
+      P(x, y, 2, 0.4, '#d97706');
+    }
+    if (state === 'closed' || state === 'skip') {
+      hero(8 * U, groundY * U, 0, 0.7);
+      if (Math.sin(time * 5) > 0.7) P(mid, groundY - 2, 1, 1, '#fde047');
+      return;
+    }
+    if (state === 'success') {
+      heroY = groundY + (onBridge ? sagAt(heroX) : 0);
+      hero(heroX * U, heroY * U, 0, 0.7, 0, p < 1);
+      if (p >= 1) for (let k = 0; k < 4; k++) P(49 + k * 3, 18 + (k % 2) * 3, 1, 1, '#fde047');
+      return;
+    }
+    // fail: walks out, the middle planks snap, hero drops into the pit
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, (groundY + 9) * U);
+    ctx.clip();
+    heroY = groundY + sagAt(heroX) + fallQ * fallQ * 12;
+    hero(heroX * U, heroY * U, fallQ * 0.5, 0.7, fallQ > 0.6 ? 0.7 : 0, p < 0.45);
+    ctx.restore();
+    if (broken > 0 && broken < 1) for (let k = 0; k < 5; k++) P(mid - 4 + k * 2, groundY - 2 - broken * 4 - (k % 2), 0.8, 0.8, '#d97706');
+    if (fallQ >= 1) stars(heroX, groundY + 1);
+    return;
+  }
 
   if (kind === 'rocks') {
     // dusk sky + a cliff on the right
