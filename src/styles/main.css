@@ -15878,3 +15878,7 @@ html.is-ios-app .game-viewport { block-size: var(--app-h, 100dvh) !important; }
 .pet-lv-max { display: inline-block; margin-block-start: 4px; font: 400 .66rem/1 var(--font-display); color: #fde047; }
 .bh-line { display: flex; align-items: center; gap: 8px; font: 700 .78rem/1.3 var(--font-body, system-ui); }
 .bh-line i { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 50%; border: 2px solid #141218; color: #fff; font-style: normal; font-size: .72rem; flex: none; }
+
+/* Cup Pass: level numbers must be readable (white, big, dark outline) */
+.bp-tier-num { font-size: 1.45rem !important; color: #e2e8f0 !important; letter-spacing: .02em; }
+.bp-tier-num.is-unlocked, .bp-tier-num.is-milestone-num { color: #ffffff !important; }
