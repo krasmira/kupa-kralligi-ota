@@ -920,6 +920,7 @@ export class OriginalCupEngine {
     pixelFx.clear();
     this.runGoldEarned = 0;
     this.runRelics = [];
+    this.relicFx = new Map();
     this.caveStep = 0;
     this.caveSeenThisRun = false;
     this.caveLoot = { gold: 0, gems: 0, stones: 0 };
@@ -3376,6 +3377,7 @@ export class OriginalCupEngine {
     // Base tempo: battles play ~35% faster than before (x2 still doubles on top).
     const dt = rawDt * this.speedMultiplier * timeScale * GAME_TEMPO * (1 + Math.min(0.6, this.stBoost.haste));
     this.updateQte();
+    this.updateJumpAndFx(rawDt);
     pixelFx.update(dt);
 
     // Game-Feel Smooth Trauma-Squared Summed-Sine Shake (no noisy per-frame random jitter!)
@@ -4509,6 +4511,12 @@ export class OriginalCupEngine {
       this.statusText(attacker, this.save.lang === 'tr' ? 'ISKA!' : 'MISS!', '#CBD5E1');
       return;
     }
+    // Signature hit effects: wolves claw, boars burst rock spikes out of the ground
+    if (attacker && !attacker.ranged) {
+      const n = attacker.nameEn;
+      if (/wolf|hound/i.test(n)) this.attackFx.push({ kind: 'claw', x: this.heroX, y: GROUND_Y - 20, life: 0.55 });
+      else if (/boar/i.test(n)) this.attackFx.push({ kind: 'rocks', x: this.heroX, y: GROUND_Y, life: 0.7 });
+    }
     // Parry: tapped within ~0.32s before the hit -> block most of it and strike back
     if (attacker && !this.autoBattle && this.parryArmedCue !== null) {
       const perfect = this.parryArmedCue <= PARRY_PERFECT;
@@ -5580,6 +5588,28 @@ export class OriginalCupEngine {
   private heroFrozenTurns = 0;
   private petTurns = 0;
   private petActedThisTurn = false;
+  private heroJumpY = 0;
+  private heroJumpT = -1;
+  private qteResult: { kind: 'dodged' | 'hit'; at: number } | null = null;
+  private qteStart = 0;
+  private attackFx: Array<{ kind: 'claw' | 'rocks'; x: number; y: number; life: number }> = [];
+
+  private getQteDive(): { t: number; result: 'none' | 'dodged' | 'hit'; since: number } | null {
+    if (this.qte && !this.qte.done) return { t: (this.elapsedSec - this.qteStart) / Math.max(0.1, this.qte.until - this.qteStart), result: 'none', since: 0 };
+    if (this.qteResult && this.elapsedSec - this.qteResult.at < 0.8) return { t: 1, result: this.qteResult.kind, since: this.elapsedSec - this.qteResult.at };
+    return null;
+  }
+
+  /** Per-frame: hero jump arc + attack effect lifetimes. */
+  private updateJumpAndFx(rawDt: number): void {
+    if (this.heroJumpT >= 0) {
+      this.heroJumpT += rawDt / 0.55;
+      this.heroJumpY = this.heroJumpT >= 1 ? 0 : Math.sin(this.heroJumpT * Math.PI) * 46;
+      if (this.heroJumpT >= 1) this.heroJumpT = -1;
+    }
+    for (const f of this.attackFx) f.life -= rawDt;
+    if (this.attackFx.length) this.attackFx = this.attackFx.filter((f) => f.life > 0);
+  }
 
   isInCave(): boolean {
     return this.caveStep > 0;
@@ -5624,6 +5654,8 @@ export class OriginalCupEngine {
     if (this.caveStep === 2) {
       // Icicles break off the ceiling: a guaranteed ZIPLA! right away
       this.qte = { until: this.elapsedSec + 1.4, x: 0.25 + Math.random() * 0.5, y: 0.2 + Math.random() * 0.2, done: false };
+      this.qteStart = this.elapsedSec;
+      this.qteResult = null;
       this.callbacks.onToast(tr ? 'Tavandan buz sarkıtları düşüyor! ZIPLA!' : 'Icicles are falling from the ceiling! JUMP!');
     } else this.callbacks.onToast(tr ? 'Donmuş Mağara · Buz yaratıkları!' : 'Frozen Cave · Ice creatures!');
   }
@@ -5795,6 +5827,8 @@ export class OriginalCupEngine {
   resolveQte(): boolean {
     if (!this.qte || this.qte.done || this.elapsedSec > this.qte.until) return false;
     this.qte.done = true;
+    this.qteResult = { kind: 'dodged', at: this.elapsedSec };
+    this.heroJumpT = 0;
     const tr = this.save.lang === 'tr';
     const balls = 3 + Math.floor(Math.random() * 4);
     this.cupBalls += balls;
@@ -5810,6 +5844,8 @@ export class OriginalCupEngine {
     if (this.qte) {
       if (!this.qte.done && this.elapsedSec > this.qte.until) {
         this.qte.done = true;
+        this.qteResult = { kind: 'hit', at: this.elapsedSec };
+        this.attackFx.push({ kind: 'claw', x: this.heroX, y: GROUND_Y - 20, life: 0.55 });
         const dmg = Math.max(1, Math.round(this.heroMaxHp * 0.1));
         this.heroHp = Math.max(1, this.heroHp - dmg);
         this.heroHitFlash = 1;
@@ -5829,26 +5865,68 @@ export class OriginalCupEngine {
     if (Math.random() > 0.45) return;
     // somewhere random, but never under the HUD or the hero
     this.qte = { until: this.elapsedSec + 1.5, x: 0.18 + Math.random() * 0.64, y: 0.22 + Math.random() * 0.3, done: false };
+    this.qteStart = this.elapsedSec;
+    this.qteResult = null;
     const tr = this.save.lang === 'tr';
     this.callbacks.onToast(tr ? 'Yukarıdan bir yaratık dalıyor! ZIPLA!' : 'Something dives from above! JUMP!');
     void haptics.light();
   }
 
   /** Take a relic: apply its effects to this run. */
+  /** Per-relic effect deltas so a relic can be taken off and put back on mid-run. */
+  private relicFx = new Map<string, { delta: Record<string, number>; hpMult: number; on: boolean }>();
+
+  private applyRelicFx(id: string, sign: 1 | -1): void {
+    const fx = this.relicFx.get(id);
+    if (!fx) return;
+    const b = this.build as unknown as Record<string, number>;
+    for (const [k, v] of Object.entries(fx.delta)) b[k] = (b[k] ?? 0) + v * sign;
+    if (fx.hpMult !== 1) {
+      const ratio = this.heroHp / Math.max(1, this.heroMaxHp);
+      this.heroMaxHp = Math.max(1, Math.round(sign > 0 ? this.heroMaxHp * fx.hpMult : this.heroMaxHp / fx.hpMult));
+      this.heroHp = Math.max(1, Math.round(this.heroMaxHp * ratio));
+    }
+    fx.on = sign > 0;
+  }
+
   private takeRelic(id: string): string {
     const def = getRelic(id);
     if (!def) return '';
+    // measure what the relic changes on the run build (numeric fields only)
+    const before = { ...(this.build as unknown as Record<string, unknown>) };
     const hpMult = def.apply(this.build);
-    if (hpMult !== 1) {
-      const ratio = this.heroHp / Math.max(1, this.heroMaxHp);
-      this.heroMaxHp = Math.max(1, Math.round(this.heroMaxHp * hpMult));
-      this.heroHp = Math.max(1, Math.round(this.heroMaxHp * ratio));
+    const after = this.build as unknown as Record<string, unknown>;
+    const delta: Record<string, number> = {};
+    for (const k of Object.keys(after)) {
+      if (typeof after[k] === 'number' && typeof before[k] === 'number' && after[k] !== before[k]) delta[k] = (after[k] as number) - (before[k] as number);
     }
+    // undo, then apply through the delta path so on/off stays symmetric
+    for (const [k, v] of Object.entries(delta)) (after as Record<string, number>)[k] -= v;
+    this.relicFx.set(id, { delta, hpMult, on: false });
+    this.applyRelicFx(id, 1);
     this.runRelics.push(id);
     audio.playBuyCard();
     void haptics.success();
+    this.emitHud(true);
     const tr = this.save.lang === 'tr';
     return tr ? `${def.nameTr} kuşanıldı! ${def.plusTr}. (${def.minusTr})` : `${def.nameEn} equipped! ${def.plusEn}. (${def.minusEn})`;
+  }
+
+  /** Run inventory: relics picked up this run and whether each is worn. */
+  getRunRelics(): Array<{ id: string; on: boolean }> {
+    return this.runRelics.map((id) => ({ id, on: this.relicFx.get(id)?.on ?? true }));
+  }
+
+  /** Take a relic off / put it back on (not during an enemy's attack). */
+  toggleRelic(id: string): boolean {
+    const fx = this.relicFx.get(id);
+    if (!fx) return false;
+    if (this.phase === 'combat' && this.turn === 'enemy') return false;
+    this.applyRelicFx(id, fx.on ? -1 : 1);
+    audio.playBuyCard();
+    void haptics.light();
+    this.emitHud(true);
+    return true;
   }
 
   private maybeRollWaveEvent(): void {
@@ -6325,6 +6403,9 @@ export class OriginalCupEngine {
       heroId: this.save.selectedHero,
       heroAscension: this.save.ascension?.[this.save.selectedHero] ?? 0,
       cave: this.caveStep > 0,
+      qteDive: this.getQteDive(),
+      heroJumpY: this.heroJumpY,
+      attackFx: this.attackFx,
       heroX: this.heroX,
       heroHp: this.heroHp,
       heroMaxHp: this.heroMaxHp,

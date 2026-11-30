@@ -14,6 +14,7 @@ import { getSeasonBiome as musicSeasonOf } from './game/data';
 import { CHEST_ART, MERCHANT_PX } from './ui/eventArt';
 import { getRelic } from './game/relics';
 import { HERO_LORE } from './game/heroLore';
+import { animateEventScene, idleEventScene, type SceneKind, type SceneState } from './ui/eventScenes';
 
 /** Hero story sheet (Heroes tab → 📜 Hikâye). */
 function openHeroLore(heroId: string): void {
@@ -2205,6 +2206,10 @@ function syncHud(hud: HudSnapshot): void {
 
   const showDeckToggle = hud.phase === 'walk' || hud.phase === 'combat';
   liveSkillsBtn.hidden = !showDeckToggle || deckDrawerOpen;
+  const relicCount = engine.getRunRelics().length;
+  relicBagBtn.hidden = !(showDeckToggle || hud.phase === 'shop') || deckDrawerOpen || relicCount === 0;
+  const rbc = document.getElementById('relicBagCount');
+  if (rbc) rbc.textContent = String(relicCount);
   if (!showDeckToggle && deckDrawerOpen) setDeckDrawerOpen(false);
   if (showDeckToggle) renderLiveSkillsStrip(hud);
 
@@ -3028,6 +3033,65 @@ nextWaveBtn.addEventListener('click', () => engine.advanceAfterShop());
 speedBtn.addEventListener('click', () => engine.toggleSpeed());
 
 let strikeCursorRaf: number | null = null;
+// Run inventory (Envanter): relics picked up this run — take off / put on
+const relicBagBtn = document.createElement('button');
+relicBagBtn.type = 'button';
+relicBagBtn.className = 'relic-bag-btn';
+relicBagBtn.hidden = true;
+relicBagBtn.innerHTML = '<span aria-hidden="true">🎒</span><b id="relicBagCount">0</b>';
+document.getElementById('battleScreen')?.appendChild(relicBagBtn);
+function openRelicBag(): void {
+  document.getElementById('relicLayer')?.remove();
+  const tr = engine.getSave().lang !== 'en';
+  const layer = document.createElement('div');
+  layer.id = 'relicLayer';
+  layer.className = 'mode-layer';
+  const render = (): void => {
+    const list = engine.getRunRelics();
+    layer.innerHTML = `<div class="mode-sheet relic-sheet">
+      <div class="mode-title">${tr ? 'ENVANTER' : 'INVENTORY'}</div>
+      <div class="relic-hint">${tr ? 'Bu koşuda bulduğun eşyalar. Çıkarabilir, sonra tekrar takabilirsin (düşman saldırırken değil).' : 'Items found this run. Take them off and put them back on any time (not during an enemy attack).'}</div>
+      ${
+        list.length
+          ? list
+              .map(({ id, on }) => {
+                const rd = getRelic(id);
+                if (!rd) return '';
+                return `<div class="relic-row${on ? ' is-on' : ''}">
+                  <img src="./assets/gear/${rd.icon}.png" alt="" style="filter:hue-rotate(${rd.hue}deg)${on ? '' : ' grayscale(.85) brightness(.7)'}" />
+                  <div class="relic-info"><strong>${tr ? rd.nameTr : rd.nameEn}</strong>
+                    <span class="relic-plus">▲ ${tr ? rd.plusTr : rd.plusEn}</span><span class="relic-minus">▼ ${tr ? rd.minusTr : rd.minusEn}</span></div>
+                  <button type="button" class="relic-toggle" data-relic="${id}">${on ? (tr ? 'Çıkar' : 'Remove') : tr ? 'Tak' : 'Equip'}</button>
+                </div>`;
+              })
+              .join('')
+          : `<div class="relic-empty">${tr ? 'Henüz eşya bulmadın. Eşya düşmeleri ve Gizli Tüccar’ı kolla!' : 'No items yet. Watch for item drops and the Secret Merchant!'}</div>`
+      }
+      <button type="button" class="mode-close">${tr ? 'Kapat' : 'Close'}</button>
+    </div>`;
+    layer.querySelector('.mode-close')?.addEventListener('click', () => {
+      layer.remove();
+      engine.setPaused(false);
+    });
+    layer.querySelectorAll<HTMLButtonElement>('.relic-toggle').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (engine.toggleRelic(b.dataset.relic!)) render();
+        else showToast(tr ? 'Düşman saldırırken olmaz!' : 'Not during an enemy attack!');
+      }),
+    );
+  };
+  render();
+  layer.addEventListener('click', (e) => {
+    if (e.target === layer) {
+      layer.remove();
+      engine.setPaused(false);
+    }
+  });
+  engine.setPaused(true);
+  document.body.appendChild(layer);
+}
+relicBagBtn.addEventListener('click', openRelicBag);
+
 // Swooping flyer: a ZIPLA! button pops up at a random spot during the walk
 const qteBtn = document.createElement('button');
 qteBtn.type = 'button';
@@ -4581,11 +4645,12 @@ function showWaveEvent(ev: WaveEvent): void {
   $('eventDesc').textContent = tr ? ev.descTr : ev.descEn;
   $('evHero').className = `pf-hero ev-hero ev-hero--${ev.kind}`;
   $('eventIco').classList.remove('is-opening', 'is-burst');
-  if (ev.kind === 'trap' && ev.variant && ev.variant !== 'bridge') {
-    const em = ev.variant === 'swamp' ? '🐸' : ev.variant === 'rocks' ? '🪨' : '🕯️';
-    $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--${ev.variant}"><span>${em}</span></div>`;
-  } else if (ev.kind === 'cave' || ev.kind === 'dragon') {
-    $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--${ev.kind}"><span>${ev.kind === 'cave' ? '🧊' : '🐉'}</span></div>`;
+  const sceneKind: SceneKind | null = ev.kind === 'cave' ? 'cave' : ev.kind === 'trap' && ev.variant && ev.variant !== 'bridge' ? (ev.variant as SceneKind) : null;
+  if (sceneKind) {
+    $('eventIco').innerHTML = `<canvas class="ev-trap-cv" width="186" height="138"></canvas>`;
+    idleEventScene($('eventIco').querySelector('canvas') as HTMLCanvasElement, sceneKind, engine.getSave().selectedHero);
+  } else if (ev.kind === 'dragon') {
+    $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--dragon"><span>🐉</span></div>`;
   } else if (ev.kind === 'potion') {
     $('eventIco').innerHTML = `<div class="ev-emoji ev-emoji--potion"><span>🧪</span><i></i><i></i><i></i></div>`;
   } else if (ev.kind === 'loot' && ev.relics?.[0]) {
@@ -4635,8 +4700,19 @@ function showWaveEvent(ev: WaveEvent): void {
       const art = $('eventIco');
       // Trap: hero-specific jump / fall animation, the outcome text waits for it
       const trapCv = ev.kind === 'trap' ? (art.querySelector('canvas') as HTMLCanvasElement | null) : null;
-      const trapAnim = !!trapCv && i === 0 && (!ev.variant || ev.variant === 'bridge');
-      if (trapCv && trapAnim) {
+      let trapAnim = !!trapCv && i === 0 && (!ev.variant || ev.variant === 'bridge') && ev.kind === 'trap';
+      if (sceneKind) {
+        const cv = art.querySelector('canvas') as HTMLCanvasElement | null;
+        if (cv) {
+          cv.dataset.playing = '1';
+          const hurt = engine.getHudSnapshot().heroHp < hpBefore || /yakt|zehir|çarptı|burned|poison|hit you/i.test(msg);
+          const st: SceneState = i !== 0 ? 'skip' : sceneKind === 'cave' ? 'success' : hurt ? 'fail' : 'success';
+          animateEventScene(cv, sceneKind, st, engine.getSave().selectedHero, sceneKind === 'cave' ? 1400 : 1150);
+          if (st === 'fail') void evHaptics.heavy();
+          trapAnim = true;
+        }
+      }
+      if (trapCv && trapAnim && !sceneKind) {
         const fell = engine.getHudSnapshot().heroHp < hpBefore;
         animateTrap(trapCv, fell ? 'fail' : 'success', engine.getSave().selectedHero);
         if (fell) void evHaptics.heavy();
@@ -4680,7 +4756,7 @@ function showWaveEvent(ev: WaveEvent): void {
         void closeTopLayer(dlg);
       });
       box.appendChild(ok);
-      }, opening ? 1250 : trapAnim ? 900 : 0);
+      }, opening ? 1250 : trapAnim ? (sceneKind ? 1250 : 900) : 0);
     });
     box.appendChild(b);
   });

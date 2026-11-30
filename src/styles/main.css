@@ -15805,3 +15805,34 @@ html.is-ios-app .game-viewport { block-size: var(--app-h, 100dvh) !important; }
 .lore-card.is-out { opacity: 0; translate: 0 -10px; }
 .lore-card-tag { font: 400 .7rem/1 var(--font-display); color: #fcd34d; letter-spacing: .06em; }
 @keyframes loreIn { from { opacity: 0; translate: 0 -14px; scale: .96; } }
+
+/* Event chest: lid swings open on the burst */
+.ev-chest-split { position: relative; inline-size: 132px; display: grid; place-items: center; margin: auto; }
+.ev-chest-split .ev-chest-img { grid-area: 1 / 1; }
+.ev-chest-body { clip-path: inset(41% 0 0 0); position: relative; z-index: 2; }
+.ev-chest-lid { clip-path: inset(0 0 57% 0); position: relative; z-index: 3; transform-origin: 50% 40%; }
+.ev-chest-glow { grid-area: 1 / 1; z-index: 1; inline-size: 76%; block-size: 18%; margin-block-start: -6%; border-radius: 50%; opacity: 0;
+  background: radial-gradient(ellipse, #fff 0%, #fde68a 40%, #b45309 80%); }
+.ev-art.is-burst .ev-chest-lid, .ev-art.is-burst ~ * .ev-chest-lid { animation: coLidOpen .55s cubic-bezier(.2,1.5,.4,1) forwards; }
+.ev-art.is-burst .ev-chest-glow { animation: coInnerGlow .4s ease-out forwards; box-shadow: 0 -30px 40px 10px rgba(253, 230, 138, .6); }
+
+/* Run inventory (relics) */
+.relic-bag-btn { position: absolute; z-index: 15; inset-block-end: max(14px, env(safe-area-inset-bottom, 0px)); inset-inline-start: calc(50% + 40px);
+  inline-size: 46px; block-size: 46px; border-radius: 50%; border: 2.5px solid #141218; display: grid; place-items: center; padding: 0;
+  background: linear-gradient(180deg, #a78bfa, #6d28d9); box-shadow: 0 3px 0 #141218, inset 0 2px 0 rgba(255,255,255,.35); font-size: 1.35rem; }
+.relic-bag-btn[hidden] { display: none; }
+.relic-bag-btn b { position: absolute; inset-block-start: -6px; inset-inline-end: -6px; min-inline-size: 20px; block-size: 20px; border-radius: 10px; padding: 0 4px;
+  background: #22c55e; border: 2px solid #141218; color: #fff; font: 400 .7rem/16px var(--font-display); }
+.relic-sheet { gap: 8px; }
+.relic-hint { font: 600 .72rem/1.35 var(--font-body, system-ui); color: #cbd5e1; text-align: center; }
+.relic-row { display: grid; grid-template-columns: 52px 1fr auto; gap: 8px; align-items: center; padding: 7px; border-radius: 12px; background: rgba(255,255,255,.05); border: 2px solid #334155; }
+.relic-row.is-on { border-color: #a78bfa; background: rgba(167, 139, 250, .12); }
+.relic-row img { inline-size: 52px; block-size: 52px; border-radius: 10px; }
+.relic-info { display: flex; flex-direction: column; gap: 1px; font: 700 .66rem/1.25 var(--font-body, system-ui); }
+.relic-info strong { font: 400 .85rem/1.1 var(--font-display); color: #fff; }
+.relic-plus { color: #86efac; }
+.relic-minus { color: #fca5a5; }
+.relic-toggle { padding: 8px 12px; border-radius: 10px; border: 2px solid #141218; font: 400 .78rem/1 var(--font-display); color: #fff;
+  background: linear-gradient(#f87171, #b91c1c); box-shadow: 0 3px 0 #450a0a; }
+.relic-row:not(.is-on) .relic-toggle { background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 3px 0 #14532d; }
+.relic-empty { text-align: center; color: #94a3b8; font: 600 .8rem/1.4 var(--font-body, system-ui); padding: 12px; }

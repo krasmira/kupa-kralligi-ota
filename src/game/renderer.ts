@@ -63,6 +63,12 @@ export interface OriginalCupRenderState {
   heroId: HeroId;
   /** Ascension tier of the active hero (0..2) — draws an aura */
   heroAscension?: number;
+  /** Swooping flyer: 0..1 dive progress, and the outcome once resolved */
+  qteDive?: { t: number; result: 'none' | 'dodged' | 'hit'; since: number } | null;
+  /** Hero jump height (px) */
+  heroJumpY?: number;
+  /** Enemy attack effects (claw marks, rock spikes) */
+  attackFx?: Array<{ kind: 'claw' | 'rocks'; x: number; y: number; life: number }>;
   /** Inside the secret Frozen Cave */
   cave?: boolean;
   heroX: number;
@@ -168,21 +174,71 @@ export function setBallSkin(id: string | undefined): void {
 }
 
 function drawCupBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, type: 'white' | 'gold' | 'gem'): void {
+  if (type === 'gold') {
+    // spinning gold coin with a stamped star
+    const t = performance.now() / 160 + x * 0.05;
+    const sx = Math.max(0.25, Math.abs(Math.cos(t)));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(sx, 1);
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, 0, r + 1.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#B45309';
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FBBF24';
+    ctx.beginPath();
+    ctx.arc(-0.6, -0.6, r * 0.82, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#FDE68A';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 ? r * 0.22 : r * 0.5;
+      ctx.lineTo(Math.cos(a) * rr - 0.6, Math.sin(a) * rr - 0.6);
+    }
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.fillRect(-r * 0.55, -r * 0.6, r * 0.25, r * 0.5);
+    ctx.restore();
+    return;
+  }
+  if (type === 'gem') {
+    // faceted purple gem
+    ctx.save();
+    ctx.translate(x, y);
+    const g = r * 1.15;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.moveTo(0, -g - 1.5); ctx.lineTo(g + 1.5, -g * 0.2); ctx.lineTo(0, g + 1.5); ctx.lineTo(-g - 1.5, -g * 0.2); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#7E22CE';
+    ctx.beginPath();
+    ctx.moveTo(0, -g); ctx.lineTo(g, -g * 0.2); ctx.lineTo(0, g); ctx.lineTo(-g, -g * 0.2); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#C084FC';
+    ctx.beginPath();
+    ctx.moveTo(0, -g); ctx.lineTo(g, -g * 0.2); ctx.lineTo(0, g * 0.1); ctx.lineTo(-g, -g * 0.2); ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#F5D0FE';
+    ctx.beginPath();
+    ctx.moveTo(-g * 0.2, -g * 0.75); ctx.lineTo(g * 0.25, -g * 0.4); ctx.lineTo(-g * 0.35, -g * 0.3); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
-  if (type === 'gold') {
-    ctx.fillStyle = '#FDE047';
-  } else if (type === 'gem') {
-    ctx.fillStyle = '#C084FC';
-  } else {
-    ctx.fillStyle = skinBase;
-  }
+  ctx.fillStyle = skinBase;
   ctx.fill();
 
   // Subtle shaded lower rim crescent
-  ctx.fillStyle = type === 'gold' ? '#EAB308' : type === 'gem' ? '#7E22CE' : skinRim;
+  ctx.fillStyle = skinRim;
   ctx.beginPath();
   ctx.arc(0.8, 1.2, r * 0.78, 0.25, Math.PI - 0.1);
   ctx.fill();
@@ -893,6 +949,126 @@ export class OriginalCupRenderer {
     ctx.restore();
   }
 
+  /** A bat dives at the hero during the ZIPLA! prompt; after a dodge it swoops away, after a hit it flaps off. */
+  private drawDivingBat(ctx: CanvasRenderingContext2D, state: OriginalCupRenderState): void {
+    const d = state.qteDive!;
+    const hx = state.heroX;
+    const hy = GROUND_Y - 40;
+    let x: number;
+    let y: number;
+    let ang = 0.6;
+    if (d.result === 'none') {
+      const t = Math.min(1, d.t);
+      x = hx + 150 - t * 140;
+      y = -40 + t * (hy + 30) - Math.sin(t * Math.PI) * 30;
+    } else {
+      const t = Math.min(1, d.since / 0.7);
+      x = hx + 10 - t * (d.result === 'dodged' ? 160 : 60);
+      y = hy - (d.result === 'dodged' ? 10 - t * 10 + t * t * -120 : 20 + t * 130);
+      ang = d.result === 'dodged' ? -0.2 : -0.6;
+      if (t >= 1) return;
+    }
+    const flap = Math.sin(state.time * 30) * 0.9;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    const px = 2.2;
+    const R = (a: number, b: number, w: number, h: number, c: string): void => {
+      ctx.fillStyle = c;
+      ctx.fillRect(Math.round(a * px), Math.round(b * px), Math.ceil(w * px), Math.ceil(h * px));
+    };
+    // wings
+    for (const s of [-1, 1]) {
+      ctx.save();
+      ctx.scale(s, 1);
+      ctx.rotate(flap * 0.5);
+      R(2, -2, 7, 2, '#1e1b2e');
+      R(4, 0, 6, 2, '#2e2a44');
+      R(7, 2, 3, 1, '#1e1b2e');
+      R(3, -3, 2, 1, '#4c4670');
+      ctx.restore();
+    }
+    // body + eyes + fangs
+    R(-2, -3, 4, 6, '#2e2a44');
+    R(-2, -5, 1, 2, '#2e2a44');
+    R(1, -5, 1, 2, '#2e2a44');
+    R(-1.5, -2, 1, 1, '#ef4444');
+    R(0.5, -2, 1, 1, '#ef4444');
+    R(-1, 1, 0.7, 1, '#f8fafc');
+    R(0.4, 1, 0.7, 1, '#f8fafc');
+    ctx.restore();
+    // incoming warning shadow on the ground
+    if (d.result === 'none') {
+      ctx.fillStyle = `rgba(239, 68, 68, ${0.15 + 0.25 * d.t})`;
+      ctx.beginPath();
+      ctx.ellipse(hx, GROUND_Y + 2, 26 - d.t * 8, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Wolf claw marks / boar rock spikes where an enemy struck. */
+  private drawAttackFx(ctx: CanvasRenderingContext2D, state: OriginalCupRenderState): void {
+    for (const f of state.attackFx ?? []) {
+      const a = Math.max(0, Math.min(1, f.life / 0.55));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, a * 1.6);
+      if (f.kind === 'claw') {
+        // three bright slashes, drawn on quickly
+        const grow = Math.min(1, (1 - a) * 4 + 0.15);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 3; i++) {
+          const ox = f.x - 12 + i * 10;
+          const oy = f.y - 30;
+          ctx.strokeStyle = '#141218';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(ox + 10, oy);
+          ctx.lineTo(ox + 10 - 22 * grow, oy + 34 * grow);
+          ctx.stroke();
+          ctx.strokeStyle = i === 1 ? '#fef2f2' : '#fca5a5';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(ox + 10, oy);
+          ctx.lineTo(ox + 10 - 22 * grow, oy + 34 * grow);
+          ctx.stroke();
+        }
+      } else {
+        // rock spikes bursting out of the ground under the hero
+        const rise = Math.min(1, (1 - a) * 5);
+        const sink = a < 0.35 ? a / 0.35 : 1;
+        const h0 = 26 * rise * sink;
+        const spikes = [-16, -5, 6, 16];
+        spikes.forEach((dx, i) => {
+          const hh = h0 * (i % 2 ? 1 : 0.72);
+          const bx = f.x + dx;
+          const by = GROUND_Y + 4;
+          ctx.fillStyle = '#141218';
+          ctx.beginPath();
+          ctx.moveTo(bx - 7, by);
+          ctx.lineTo(bx, by - hh - 2);
+          ctx.lineTo(bx + 7, by);
+          ctx.fill();
+          ctx.fillStyle = '#78716c';
+          ctx.beginPath();
+          ctx.moveTo(bx - 5, by);
+          ctx.lineTo(bx, by - hh);
+          ctx.lineTo(bx + 5, by);
+          ctx.fill();
+          ctx.fillStyle = '#a8a29e';
+          ctx.beginPath();
+          ctx.moveTo(bx - 1, by - hh * 0.2);
+          ctx.lineTo(bx, by - hh);
+          ctx.lineTo(bx + 2, by - hh * 0.25);
+          ctx.fill();
+        });
+        // dust
+        ctx.fillStyle = 'rgba(168, 162, 158, 0.7)';
+        for (let i = 0; i < 6; i++) ctx.fillRect(f.x - 24 + i * 9, GROUND_Y - (1 - a) * 18 - (i % 2) * 4, 3, 3);
+      }
+      ctx.restore();
+    }
+  }
+
   /** Frozen Cave: icy darkness over the backdrop only (characters stay bright). */
   private drawCaveTint(ctx: CanvasRenderingContext2D): void {
     ctx.save();
@@ -1477,13 +1653,23 @@ export class OriginalCupRenderer {
       ctx.restore();
     }
     // Draw Real Animated Legacy-Fantasy Hero
-    drawFullBodyHero(ctx, state.heroId, state.heroX, GROUND_Y, {
+    const jumpY = state.heroJumpY ?? 0;
+    if (jumpY > 0.5) {
+      // shadow stays on the ground and shrinks while airborne
+      ctx.fillStyle = 'rgba(10, 8, 20, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(state.heroX, GROUND_Y + 2, 16 - Math.min(8, jumpY * 0.12), 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawFullBodyHero(ctx, state.heroId, state.heroX, GROUND_Y - jumpY, {
       walkPhase: state.heroWalkPhase,
-      isWalking: state.heroIsWalking,
+      isWalking: state.heroIsWalking && jumpY < 1,
       attackAnim: state.heroAttackAnim,
       hitFlash: state.heroHitFlash,
       scale: CHAR_SCALE,
     });
+    if (state.qteDive) this.drawDivingBat(ctx, state);
+    if (state.attackFx?.length) this.drawAttackFx(ctx, state);
 
     // Pet companion floats / trots just behind the hero
     if (state.petId) drawPet(ctx, state.petId, state.heroX - 42, GROUND_Y + 2, state.time, CHAR_SCALE * 2.2);
@@ -1602,13 +1788,34 @@ export class OriginalCupRenderer {
         ctx.fill();
         ctx.stroke();
       } else if (pr.kind === 'bolt') {
+        // magic bolt: glowing core + spinning wind ribbons + trail
+        const sp = state.time * 18;
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = '#7DD3FC';
+        for (let k = 1; k <= 3; k++) {
+          ctx.beginPath();
+          ctx.arc(-k * 7, 0, 6 - k * 1.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#E0F2FE';
+        ctx.lineWidth = 2;
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          ctx.arc(0, 0, 9, sp + k * Math.PI, sp + k * Math.PI + 1.8);
+          ctx.stroke();
+        }
         ctx.fillStyle = '#38BDF8';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(-1.6, -1.6, 1.8, 0, Math.PI * 2);
+        ctx.fill();
       } else {
         // Crisp comic arrow
         ctx.strokeStyle = INK;
