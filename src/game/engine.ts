@@ -104,6 +104,8 @@ export interface WaveEvent {
 interface EngineCallbacks {
   onHud: (hud: HudSnapshot) => void;
   onToast: (msg: string) => void;
+  /** Dragon defeated: egg scene (pet id, or null if no new egg) */
+  onEgg?: (pet: string | null) => void;
   /** A random between-wave event (chest, trap, wandering merchant). */
   onWaveEvent?: (ev: WaveEvent) => void;
 }
@@ -132,6 +134,18 @@ const SKILL_CARD_ATK_PER_LV = 0.06;
 const WINDUP_SEC = 1.0;
 /** Parry window: the closing ring must be inside this fraction (0..1) of the attack tell */
 const PARRY_WINDOW = 0.5;
+/** Frozen Cave: number of creature waves before the dragon */
+const CAVE_WAVES = 5;
+/** Dragon egg incubation (real time) */
+export const EGG_HATCH_MS = 60 * 60 * 1000;
+export const EGG_RUSH_GEMS = 60;
+export const PET_MAX_LEVEL = 10;
+export function petFoodCost(lv: number): number {
+  return Math.ceil(lv / 2);
+}
+export function petGoldCost(lv: number): number {
+  return 400 * lv;
+}
 const PARRY_PERFECT = 0.2;
 
 export class OriginalCupEngine {
@@ -2409,7 +2423,7 @@ export class OriginalCupEngine {
     this.rerollCost = Math.max(12, Math.min(28, 12 + this.stage * 2));
     this.rollShopOffers();
     this.shopGetAllOffered = !this.runGetAllUsed && this.stage >= 3 && this.stage % 3 === 0;
-    if (this.gameMode === 'chapters') this.spawnPreviewEnemiesForStage(Math.min(STAGES_PER_CHAPTER, this.stage + 1));
+    if (this.gameMode === 'chapters' && this.caveStep === 0) this.spawnPreviewEnemiesForStage(Math.min(STAGES_PER_CHAPTER, this.stage + 1));
     else this.enemies = [];
     this.maybeRollWaveEvent();
     this.persist();
@@ -3378,6 +3392,7 @@ export class OriginalCupEngine {
     const dt = rawDt * this.speedMultiplier * timeScale * GAME_TEMPO * (1 + Math.min(0.6, this.stBoost.haste));
     this.updateQte();
     this.updateJumpAndFx(rawDt);
+    for (const e of this.enemies) if (e.wakeT !== undefined && e.wakeT < 10) e.wakeT += rawDt;
     pixelFx.update(dt);
 
     // Game-Feel Smooth Trauma-Squared Summed-Sine Shake (no noisy per-frame random jitter!)
@@ -4079,6 +4094,18 @@ export class OriginalCupEngine {
               maxLife: 0.72,
             });
             this.turnTimer = 0.22;
+          } else if (attacker.ranged && attacker.wakeT !== undefined) {
+            // Ice Dragon: rears up and calls icicles down on the hero
+            attacker.attackAnim = 1;
+            const per = Math.max(1, Math.round(this.enemyAtk(attacker) * 0.4));
+            for (let k = 0; k < 3; k++) {
+              this.projectiles.push({
+                id: this.nextId++, x: this.heroX + (k - 1) * 14, y: GROUND_Y - 220 - k * 70, vx: 0, vy: 300,
+                targetId: attacker.id, damage: per, isCrit: false, fromEnemy: true, kind: 'icicle', bouncesLeft: 0, hitIds: new Set(),
+              });
+            }
+            this.shakeMag = Math.max(this.shakeMag, 4);
+            this.turnTimer = 0.9;
           } else if (attacker.ranged) {
             // Ranged enemy shoots from afar!
             attacker.attackAnim = 1;
@@ -5620,21 +5647,23 @@ export class OriginalCupEngine {
     const tr = this.save.lang === 'tr';
     const chap = Math.max(16, this.save.chapter);
     const scale = this.getEnemyDifficultyScale(chap, 8) * 1.2;
-    if (this.caveStep >= 3) {
+    if (this.caveStep >= CAVE_WAVES + 1) {
       const bsp = getBossByName('Buz Ejderi');
       if (!bsp) return;
-      const hp = Math.round(440 * scale * 1.5);
+      const hp = Math.round(440 * scale * 1.8);
       this.waveKind = 'boss';
+      // Lies asleep where the hero will meet it, then wakes (renderer plays the wake-up)
       this.enemies.push({
         id: this.nextId++, kind: 'boss_golem', speciesId: bsp.id, isBoss: true, nameTr: bsp.nameTr, nameEn: bsp.nameEn,
-        x: 332 + 215, homeX: 332, y: GROUND_Y + 20, hp, maxHp: hp, atk: Math.round(30 * scale * 0.95),
-        scale: 1.55 * bsp.scaleMult, ranged: false, frozen: false, burning: 0, hitFlash: 0, attackAnim: 0, walkPhase: 0, dead: false, deathAlpha: 1,
+        x: 318, homeX: 318, y: GROUND_Y + 18, hp, maxHp: hp, atk: Math.round(30 * scale * 0.95),
+        scale: 1.9, ranged: true, frozen: false, burning: 0, hitFlash: 0, attackAnim: 0, walkPhase: 0, dead: false, deathAlpha: 1,
+        wakeT: 0,
       });
-      this.callbacks.onToast(tr ? 'BUZ EJDERİ UYANDI! Vuruşları seni dondurabilir!' : 'THE ICE DRAGON AWAKENS! Its blows can freeze you!');
+      this.callbacks.onToast(tr ? 'BUZ EJDERİ UYANIYOR!' : 'THE ICE DRAGON STIRS!');
       return;
     }
     this.waveKind = 'normal';
-    const count = this.caveStep === 1 ? 3 : 2;
+    const count = [3, 2, 3, 2, 3][(this.caveStep - 1) % 5];
     const slots = [{ x: 292, y: GROUND_Y + 16 }, { x: 334, y: GROUND_Y - 10 }, { x: 372, y: GROUND_Y + 22 }];
     const roles: CombatRole[] = ['skeleton', 'orc', 'imp'];
     for (let i = 0; i < count; i++) {
@@ -5651,7 +5680,7 @@ export class OriginalCupEngine {
         walkPhase: i * 1.4, dead: false, deathAlpha: 1,
       });
     }
-    if (this.caveStep === 2) {
+    if (this.caveStep === 2 || this.caveStep === 4) {
       // Icicles break off the ceiling: a guaranteed ZIPLA! right away
       this.qte = { until: this.elapsedSec + 1.4, x: 0.25 + Math.random() * 0.5, y: 0.2 + Math.random() * 0.2, done: false };
       this.qteStart = this.elapsedSec;
@@ -5667,29 +5696,32 @@ export class OriginalCupEngine {
     const step = this.caveStep;
     this.caveLoot.gold += Math.round((150 + this.save.chapter * 30) * gm);
     this.caveLoot.gems += 20;
-    if (step >= 3) {
-      // Dragon slain: the egg!
+    if (step >= CAVE_WAVES + 1) {
+      // Dragon slain: the egg (incubates in the Pets screen) + pet food
       this.caveLoot.gems += 100;
       this.caveLoot.stones += 3;
-      const owned = (this.save.ownedPets ??= []);
-      const newEgg = !owned.includes('icedragon');
-      if (newEgg) owned.push('icedragon');
+      this.save.petFood = (this.save.petFood ?? 0) + 3;
+      const owned = this.save.ownedPets ?? [];
+      const eggs = (this.save.petEggs ??= []);
+      const newEgg = !owned.includes('icedragon') && !eggs.some((e) => e.pet === 'icedragon');
+      if (newEgg) eggs.push({ pet: 'icedragon', readyAt: Date.now() + EGG_HATCH_MS });
       this.payCaveLoot();
       this.caveStep = 0;
       this.callbacks.onToast(
         newEgg
-          ? tr ? 'Ejderin yumurtası çatladı… YAVRU BUZ EJDERİ senin! (Petler’den kuşan)' : 'The dragon egg hatched… a BABY ICE DRAGON is yours! (equip it in Pets)'
-          : tr ? 'Buz Ejderi yenildi! Hazine senin.' : 'Ice Dragon defeated! The hoard is yours.',
+          ? tr ? 'EJDER YUMURTASI senin! Petler’de kuluçkada.' : 'A DRAGON EGG is yours! Incubating in Pets.'
+          : tr ? 'Buz Ejderi yenildi! Hazine + 3 Ejder Yemi.' : 'Ice Dragon defeated! Hoard + 3 Dragon Treats.',
       );
+      this.callbacks.onEgg?.(newEgg ? 'icedragon' : null);
       this.finishWaveRewards();
       return;
     }
-    if (step === 1) {
-      this.caveStep = 2;
+    if (step < CAVE_WAVES) {
+      this.caveStep = step + 1;
       this.finishWaveRewards();
       return;
     }
-    // step 2 cleared → shop, then the dragon question
+    // last cave wave cleared → shop, then the dragon question
     this.finishWaveRewards();
     this.pendingEvent = {
       kind: 'dragon',
@@ -5725,7 +5757,7 @@ export class OriginalCupEngine {
     const kit = PET_COMBAT[id];
     const tr = this.save.lang === 'tr';
     const base = this.computeHeroBaseStats(this.save.selectedHero);
-    const atk = base.atk * this.build.atkMult;
+    const atk = base.atk * this.build.atkMult * (1 + 0.15 * ((this.save.petLevels?.[id] ?? 1) - 1));
     this.petTurns += 1;
     const px = this.heroX - 42;
     const py = GROUND_Y - 30;
@@ -5809,6 +5841,65 @@ export class OriginalCupEngine {
         }
         break;
     }
+  }
+
+  // ── Pet eggs & feeding ──
+  /** Eggs waiting to hatch (real time). */
+  getPetEggs(): Array<{ pet: string; readyAt: number }> {
+    return this.save.petEggs ?? [];
+  }
+
+  /** Hatch an egg: free when ready, otherwise costs gems to rush. */
+  hatchEgg(pet: string, rush: boolean): boolean {
+    const eggs = this.save.petEggs ?? [];
+    const i = eggs.findIndex((e) => e.pet === pet);
+    if (i < 0) return false;
+    const ready = Date.now() >= eggs[i].readyAt;
+    if (!ready) {
+      if (!rush || this.save.gems < EGG_RUSH_GEMS) return false;
+      this.save.gems -= EGG_RUSH_GEMS;
+    }
+    eggs.splice(i, 1);
+    const owned = (this.save.ownedPets ??= []);
+    if (!owned.includes(pet)) owned.push(pet);
+    this.save.petLevels = { ...(this.save.petLevels ?? {}), [pet]: this.save.petLevels?.[pet] ?? 1 };
+    this.persist();
+    audio.playFanfare();
+    void haptics.success();
+    this.emitHud(true);
+    return true;
+  }
+
+  getPetLevel(pet: string): number {
+    return this.save.petLevels?.[pet] ?? 1;
+  }
+
+  /** Feed a pet: food grows it (max level 10). Food: Ejder Yemi, or gold if none. */
+  feedPet(pet: string): 'fed' | 'max' | 'nofood' {
+    if (!(this.save.ownedPets ?? []).includes(pet)) return 'nofood';
+    const lv = this.getPetLevel(pet);
+    if (lv >= PET_MAX_LEVEL) return 'max';
+    const need = petFoodCost(lv);
+    const food = this.save.petFood ?? 0;
+    if (food >= need) this.save.petFood = food - need;
+    else {
+      const gold = petGoldCost(lv);
+      if (this.save.gold < gold) return 'nofood';
+      this.save.gold -= gold;
+    }
+    this.save.petLevels = { ...(this.save.petLevels ?? {}), [pet]: lv + 1 };
+    this.persist();
+    audio.playBuyCard();
+    void haptics.medium();
+    this.emitHud(true);
+    return 'fed';
+  }
+
+  /** Behaviours (enemy trait icons) on the field right now — for the legend. */
+  getVisibleBehaviours(): string[] {
+    const out = new Set<string>();
+    for (const e of this.enemies) if (!e.dead && e.bh) for (const b of e.bh) out.add(b);
+    return [...out];
   }
 
   /** Relics picked up this run (shown as icons in the HUD). */
@@ -6123,8 +6214,8 @@ export class OriginalCupEngine {
       } else msg = tr ? 'Yarığı geride bıraktın.' : 'You left the crack behind.';
     } else if (ev.kind === 'dragon') {
       if (choice === 0) {
-        this.caveStep = 3;
-        msg = tr ? 'Ejderin burnuna dokundun… GÖZLERİ AÇILDI!' : 'You poked the dragon’s snout… ITS EYES OPEN!';
+        this.caveStep = CAVE_WAVES + 1;
+        msg = tr ? 'Ejderin burnuna dokundun… GÖZLERİ AÇILIYOR!' : 'You poked the dragon’s snout… ITS EYES ARE OPENING!';
       } else {
         const l = { ...this.caveLoot };
         this.payCaveLoot();
@@ -6403,6 +6494,7 @@ export class OriginalCupEngine {
       heroId: this.save.selectedHero,
       heroAscension: this.save.ascension?.[this.save.selectedHero] ?? 0,
       cave: this.caveStep > 0,
+      petLevel: this.save.petLevels?.[this.save.activePet ?? ''] ?? 1,
       qteDive: this.getQteDive(),
       heroJumpY: this.heroJumpY,
       attackFx: this.attackFx,
@@ -6472,7 +6564,7 @@ export class OriginalCupEngine {
 
   private getModeLabel(): string | undefined {
     const tr = this.save.lang === 'tr';
-    if (this.caveStep > 0) return this.caveStep >= 3 ? (tr ? 'BUZ EJDERİ' : 'ICE DRAGON') : tr ? `DONMUŞ MAĞARA ${this.caveStep}/2` : `FROZEN CAVE ${this.caveStep}/2`;
+    if (this.caveStep > 0) return this.caveStep > CAVE_WAVES ? (tr ? 'BUZ EJDERİ' : 'ICE DRAGON') : tr ? `MAĞARA ${this.caveStep}/${CAVE_WAVES}` : `CAVE ${this.caveStep}/${CAVE_WAVES}`;
     if (this.gameMode === 'tower') {
       const floor = this.towerStart + Math.max(1, this.stage) - 1 + (this.phase === 'shop' ? 1 : 0);
       return tr ? `KAT ${Math.min(TOWER_MAX_FLOOR, floor)}/${TOWER_MAX_FLOOR}` : `FLOOR ${Math.min(TOWER_MAX_FLOOR, floor)}/${TOWER_MAX_FLOOR}`;

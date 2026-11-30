@@ -1,3 +1,4 @@
+import { drawIceDragon } from './iceDragon';
 import { ascensionAuraRgb } from './progression';
 /** Playtest: characters looked too big on the battle road — scale everyone down. */
 const CHAR_SCALE = 0.68;
@@ -63,6 +64,7 @@ export interface OriginalCupRenderState {
   heroId: HeroId;
   /** Ascension tier of the active hero (0..2) — draws an aura */
   heroAscension?: number;
+  petLevel?: number;
   /** Swooping flyer: 0..1 dive progress, and the outcome once resolved */
   qteDive?: { t: number; result: 'none' | 'dodged' | 'hit'; since: number } | null;
   /** Hero jump height (px) */
@@ -138,7 +140,9 @@ function easeOutBack(k: number): number {
   return 1 + c3 * m * m * m + c1 * m * m;
 }
 
-const FONT = '"Titan One", "Baloo 2", "Fredoka", system-ui, sans-serif';
+/** Frozen Cave ceiling height above the ground (world px) */
+const CAVE_CEIL = 205;
+const FONT = '"TitanI", "Titan One", "Baloo 2", "Fredoka", system-ui, sans-serif';
 const INK = '#141218';
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -784,7 +788,7 @@ export class OriginalCupRenderer {
       ctx.scale(cam.zoom, cam.zoom);
       ctx.translate(-cam.focusX, -GROUND_Y);
       this.drawPaintedSurfaceBiome(ctx, state);
-      if (state.cave) this.drawCaveTint(ctx);
+      if (state.cave) this.drawCaveTint(ctx, state.time);
       this.drawWorldActors(ctx, state);
       ctx.restore();
 
@@ -1069,23 +1073,107 @@ export class OriginalCupRenderer {
     }
   }
 
-  /** Frozen Cave: icy darkness over the backdrop only (characters stay bright). */
-  private drawCaveTint(ctx: CanvasRenderingContext2D): void {
+  /** Frozen Cave: a narrow ice tunnel painted over the backdrop (world space, behind the characters). */
+  private drawCaveTint(ctx: CanvasRenderingContext2D, time = 0): void {
+    const top = -900;
+    const floor = GROUND_Y - 6;
+    const ceil = GROUND_Y - CAVE_CEIL; // ceiling line (kept below the HUD)
+    const L = -420;
+    const R = STAGE_W + 420;
+    const px = 3;
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const cw = ctx.canvas.width, ch = ctx.canvas.height;
-    const g = ctx.createLinearGradient(0, 0, 0, ch);
-    g.addColorStop(0, 'rgba(4, 14, 36, 0.9)');
-    g.addColorStop(0.5, 'rgba(8, 36, 78, 0.72)');
-    g.addColorStop(1, 'rgba(6, 22, 50, 0.55)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, cw, ch);
-    // cold blue glow along the floor
-    const r = ctx.createRadialGradient(cw / 2, ch * 0.55, 10, cw / 2, ch * 0.55, cw * 0.7);
-    r.addColorStop(0, 'rgba(120, 210, 255, 0.22)');
-    r.addColorStop(1, 'rgba(120, 210, 255, 0)');
-    ctx.fillStyle = r;
-    ctx.fillRect(0, 0, cw, ch);
+    ctx.imageSmoothingEnabled = false;
+    // back of the cave
+    const bg = ctx.createLinearGradient(0, ceil, 0, floor);
+    bg.addColorStop(0, '#07142e');
+    bg.addColorStop(0.6, '#0d2a55');
+    bg.addColorStop(1, '#16457a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(L, top, R - L, floor - top + 2);
+    // glowing ice crystal clusters in the back wall
+    const cluster = (cx: number, cy: number, sc: number): void => {
+      const shards: Array<[number, number, number]> = [[-10, 26, 7], [0, 38, 9], [11, 30, 7], [18, 20, 5], [-18, 18, 5]];
+      for (const [dx, h, w] of shards) {
+        const x0 = cx + dx * sc;
+        const hh = h * sc;
+        const ww = w * sc;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(x0 - ww / 2, cy);
+        ctx.lineTo(x0, cy - hh);
+        ctx.lineTo(x0 + ww / 2, cy);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(x0 - ww / 4, cy);
+        ctx.lineTo(x0, cy - hh * 0.9);
+        ctx.lineTo(x0 + 1, cy);
+        ctx.fill();
+      }
+      const gl = ctx.createRadialGradient(cx, cy - 14 * sc, 2, cx, cy - 14 * sc, 50 * sc);
+      gl.addColorStop(0, `rgba(125, 211, 252, ${0.22 + 0.06 * Math.sin(time * 2 + cx)})`);
+      gl.addColorStop(1, 'rgba(125, 211, 252, 0)');
+      ctx.fillStyle = gl;
+      ctx.fillRect(cx - 60 * sc, cy - 70 * sc, 120 * sc, 80 * sc);
+    };
+    cluster(110, floor - 2, 1.1);
+    cluster(250, floor - 6, 0.8);
+    cluster(360, floor - 2, 1.3);
+    // jagged side walls: the tunnel is narrow, a little wider in the middle
+    const wall = (side: -1 | 1): void => {
+      ctx.fillStyle = '#0a1d3d';
+      ctx.beginPath();
+      const edge = side < 0 ? 14 : STAGE_W - 14;
+      const outer = side < 0 ? L : R;
+      ctx.moveTo(outer, ceil - 40);
+      for (let y = ceil - 40; y <= floor; y += 12) {
+        const bulge = Math.sin((y - ceil) * 0.05) * 10 + ((y * 7) % 9);
+        const inward = 26 - ((y - ceil) / (floor - ceil)) * 20; // narrower near the top
+        ctx.lineTo(edge - side * (inward + bulge), y);
+      }
+      ctx.lineTo(outer, floor);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    };
+    wall(-1);
+    wall(1);
+    // ceiling band
+    ctx.fillStyle = '#081732';
+    ctx.fillRect(L, top, R - L, ceil - top);
+    ctx.fillStyle = '#123366';
+    for (let x = L; x < R; x += px * 4) {
+      const d = ((x * 13) % 7) * px;
+      ctx.fillRect(x, ceil - px, px * 4, px + d * 0.5);
+    }
+    // stalactites hanging from the ceiling (pixel steps), never above the ceiling line
+    for (let i = 0; i < 16; i++) {
+      const x = 8 + ((i * 29 + 11) % (STAGE_W - 16));
+      const len = 18 + ((i * 37) % 34);
+      const w = 8 + ((i * 13) % 9);
+      for (let y = 0; y < len; y += px) {
+        const t = y / len;
+        const half = Math.max(1.5, (w / 2) * (1 - t));
+        ctx.fillStyle = t < 0.2 ? '#123366' : t < 0.75 ? '#5fa8d3' : '#d6f1ff';
+        ctx.fillRect(Math.round(x - half), Math.round(ceil + y), Math.round(half * 2), px);
+      }
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.fillRect(Math.round(x - 2), ceil + 2, 2, Math.round(len * 0.55));
+      // occasional drip
+      const dt = ((time * 0.5 + i * 0.37) % 1);
+      if (i % 3 === 0) {
+        ctx.fillStyle = `rgba(186, 230, 253, ${1 - dt})`;
+        ctx.fillRect(Math.round(x - 1), Math.round(ceil + len + dt * (floor - ceil - len)), 2, 3);
+      }
+    }
+    // cold light along the floor
+    const fl = ctx.createLinearGradient(0, floor - 60, 0, floor);
+    fl.addColorStop(0, 'rgba(56, 189, 248, 0)');
+    fl.addColorStop(1, 'rgba(56, 189, 248, 0.18)');
+    ctx.fillStyle = fl;
+    ctx.fillRect(L, floor - 60, R - L, 60);
     ctx.restore();
   }
 
@@ -1093,28 +1181,9 @@ export class OriginalCupRenderer {
   private drawCaveOverlay(ctx: CanvasRenderingContext2D, time: number): void {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    const cw = ctx.canvas.width, ch = ctx.canvas.height;
-    const k = cw / STAGE_W;
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    void ch;
-    // Stalactites (pixel steps)
-    const px = Math.max(2, Math.round(3 * k));
-    for (let i = 0; i < 14; i++) {
-      const x = ((i * 53 + 17) % STAGE_W) * k;
-      const len = (24 + ((i * 37) % 46)) * k;
-      const w = (10 + ((i * 13) % 12)) * k;
-      for (let y = 0; y < len; y += px) {
-        const t = y / len;
-        const half = Math.max(px / 2, (w / 2) * (1 - t));
-        ctx.fillStyle = t < 0.15 ? '#0b2547' : t < 0.7 ? '#5fa8d3' : '#cdeeff';
-        ctx.fillRect(Math.round(x - half), Math.round(y), Math.round(half * 2), px);
-      }
-      ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      ctx.fillRect(Math.round(x - px), 0, px, Math.round(len * 0.6));
-    }
-    // Ice dust
-    ctx.fillStyle = 'rgba(200, 240, 255, 0.75)';
+    const k = ctx.canvas.width / STAGE_W;
+    const px = Math.max(2, Math.round(2 * k));
+    ctx.fillStyle = 'rgba(200, 240, 255, 0.7)';
     for (let i = 0; i < 26; i++) {
       const x = (((i * 71 + time * (8 + (i % 5) * 3)) % STAGE_W) + STAGE_W) % STAGE_W;
       const y = (((i * 113 + time * (14 + (i % 4) * 6)) % STAGE_H) + STAGE_H) % STAGE_H;
@@ -1672,7 +1741,7 @@ export class OriginalCupRenderer {
     if (state.attackFx?.length) this.drawAttackFx(ctx, state);
 
     // Pet companion floats / trots just behind the hero
-    if (state.petId) drawPet(ctx, state.petId, state.heroX - 42, GROUND_Y + 2, state.time, CHAR_SCALE * 2.2);
+    if (state.petId) drawPet(ctx, state.petId, state.heroX - 42, GROUND_Y + 2, state.time, CHAR_SCALE * 2.2 * (1 + 0.04 * ((state.petLevel ?? 1) - 1)));
 
     // Authentic Cup Heroes Shield Badge + Green HP Bar ABOVE Hero
     this.drawHeroOverheadBar(ctx, state.heroX, GROUND_Y - Math.round(82 * CHAR_SCALE), state.heroHp, state.heroMaxHp, state.heroArmorPct);
@@ -1750,6 +1819,17 @@ export class OriginalCupRenderer {
           scale: CHAR_SCALE * 1.05,
         });
         ctx.setTransform(ctx.getTransform().multiply(new DOMMatrix([-1, 0, 0, 1, 2 * e.x, 0])));
+      } else if (e.wakeT !== undefined) {
+        // Buz Ejderi: custom dragon, wakes up over ~2.4s (roar ring when its eyes open)
+        const wake = Math.min(1, e.wakeT / 2.4);
+        drawIceDragon(ctx, e.x, GROUND_Y + 4, 1.55, { wake, attack: e.attackAnim, hitFlash: e.hitFlash, time: state.time });
+        if (wake > 0.55 && wake < 0.85) {
+          ctx.strokeStyle = `rgba(165, 243, 252, ${1 - (wake - 0.55) / 0.3})`;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(e.x - 70, GROUND_Y - 90, 20 + (wake - 0.55) * 400, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       } else drawFullBodyEnemy(ctx, sp ? sp.look.kind : e.kind, e.x, e.y, {
         walkPhase: e.walkPhase,
         isWalking: state.phase === 'combat' && e.x > e.homeX + 3,
@@ -1765,7 +1845,7 @@ export class OriginalCupRenderer {
       });
       if (!e.dead) {
         const art = sp?.look.art;
-        const barLift = isMonsterArt(art)
+        const barLift = e.wakeT !== undefined ? 175 : isMonsterArt(art)
           ? (monsterArtHeight(art) + 10) * e.scale * CHAR_SCALE
           : ((sp ? sp.look.kind : e.kind) === 'imp' ? 78 : 64) * e.scale * CHAR_SCALE;
         this.drawSimpleHpBar(ctx, e.x, e.y - barLift, Math.max(0, Math.ceil(e.hp)), e.maxHp, '#E63935');
@@ -1780,7 +1860,30 @@ export class OriginalCupRenderer {
       ctx.save();
       ctx.translate(pr.x, pr.y);
       ctx.rotate(Math.atan2(pr.vy, pr.vx));
-      if (pr.fromEnemy) {
+      if (pr.kind === 'icicle') {
+        // falling icicle (points down)
+        ctx.rotate(-Math.atan2(pr.vy, pr.vx));
+        ctx.fillStyle = INK;
+        ctx.beginPath();
+        ctx.moveTo(-8, -22);
+        ctx.lineTo(8, -22);
+        ctx.lineTo(0, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#A5F3FC';
+        ctx.beginPath();
+        ctx.moveTo(-6, -20);
+        ctx.lineTo(6, -20);
+        ctx.lineTo(0, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#F0F9FF';
+        ctx.fillRect(-3, -19, 2, 16);
+        ctx.globalAlpha = 0.5;
+        ctx.fillStyle = '#E0F2FE';
+        ctx.fillRect(-1, -40, 2, 16);
+        ctx.globalAlpha = 1;
+      } else if (pr.fromEnemy) {
         ctx.fillStyle = '#EF4444';
         ctx.strokeStyle = INK;
         ctx.lineWidth = 2;

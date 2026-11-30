@@ -14,7 +14,9 @@ import { getSeasonBiome as musicSeasonOf } from './game/data';
 import { CHEST_ART, MERCHANT_PX } from './ui/eventArt';
 import { getRelic } from './game/relics';
 import { HERO_LORE } from './game/heroLore';
+import { BEHAVIOUR_INFO } from './game/modifiers';
 import { animateEventScene, idleEventScene, type SceneKind, type SceneState } from './ui/eventScenes';
+import { playEggFind, playHatch } from './ui/eggScene';
 
 /** Hero story sheet (Heroes tab → 📜 Hikâye). */
 function openHeroLore(heroId: string): void {
@@ -118,7 +120,7 @@ import {
   SKILL_CARDS,
   TALENT_DEFS,
 } from './game/data';
-import { OriginalCupEngine } from './game/engine';
+import { EGG_HATCH_MS, EGG_RUSH_GEMS, OriginalCupEngine, PET_MAX_LEVEL, petFoodCost, petGoldCost } from './game/engine';
 import { resetSave } from './game/storage';
 import { formatStorySpeaker, getChapterStory, type StoryBeat } from './game/story';
 import type { EnemyKind, GearSlot, HeroId, HudSnapshot, Lang, Rarity } from './game/types';
@@ -546,6 +548,20 @@ const engine = new OriginalCupEngine(canvas, {
   onHud: (hud) => syncHud(hud),
   onToast: (msg) => showToast(msg),
   onWaveEvent: (ev) => showWaveEvent(ev),
+  onEgg: (pet) => {
+    if (!pet) return;
+    const tr = engine.getSave().lang !== 'en';
+    window.setTimeout(() => {
+      playEggFind(engine.getSave().selectedHero, tr, (a) => {
+        if (a === 'rush') {
+          if (engine.hatchEgg(pet, true)) {
+            const def = PETS.find((p) => p.id === pet);
+            playHatch(pet, tr, def ? (tr ? def.nameTr : def.nameEn) : pet, () => refreshLobbyHeaderBadges());
+          } else showToast(tr ? 'Yeterli elmasın yok — yumurta kuluçkada.' : 'Not enough gems — the egg is incubating.');
+        }
+      }, EGG_RUSH_GEMS, Math.round(EGG_HATCH_MS / 60000));
+    }, 600);
+  },
 });
 
 /**
@@ -2093,8 +2109,44 @@ function applyWeaponClass(heroId: string): void {
   setWeaponArt(weaponArtPrefix(cls));
 }
 
+/** First time a creature trait icon shows up, explain what it means. */
+let bhSeen: string[] | null = null;
+function maybeExplainBehaviours(hud: HudSnapshot): void {
+  if (hud.phase !== 'combat') return;
+  if (!bhSeen) {
+    try {
+      bhSeen = JSON.parse(localStorage.getItem('kk_bh_seen') || '[]') as string[];
+    } catch {
+      bhSeen = [];
+    }
+  }
+  const fresh = engine.getVisibleBehaviours().filter((b) => !bhSeen!.includes(b));
+  if (!fresh.length || document.querySelector('.bh-card')) return;
+  const tr = engine.getSave().lang !== 'en';
+  bhSeen.push(...fresh);
+  try {
+    localStorage.setItem('kk_bh_seen', JSON.stringify(bhSeen));
+  } catch {
+    /* ignore */
+  }
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.className = 'lore-card bh-card';
+  card.innerHTML = `<span class="lore-card-tag">${tr ? '✦ DÜŞMANIN ALTINDAKİ SİMGELER' : '✦ ICONS UNDER THE ENEMY'}</span>${fresh
+    .map((b) => {
+      const info = BEHAVIOUR_INFO[b as keyof typeof BEHAVIOUR_INFO];
+      return info ? `<span class="bh-line"><i style="background:${info.color}">${info.glyph}</i>${tr ? info.tr : info.en}</span>` : '';
+    })
+    .join('')}`;
+  card.addEventListener('click', () => card.remove());
+  document.getElementById('battleScreen')?.appendChild(card);
+  window.setTimeout(() => card.classList.add('is-out'), 6500);
+  window.setTimeout(() => card.remove(), 7100);
+}
+
 function syncHud(hud: HudSnapshot): void {
   applyWeaponClass(engine.getSave().selectedHero);
+  if (appMode === 'battle') maybeExplainBehaviours(hud);
   if (appMode === 'battle') maybeShowLoreMemory(hud);
   musicChapter = hud.chapter;
   lastHud = hud;
@@ -4571,13 +4623,37 @@ function renderPets(): void {
     ? 'Bir pet seç: kalıcı bonus verir, savaşta her tur düşmana vurur ve birkaç turda bir ultisini kullanır.'
     : 'Pick a pet: permanent bonus, it hits a foe every turn and uses its ultimate every few turns.';
   const owned = save.ownedPets ?? [];
-  petsList.innerHTML = PETS.map((p) => {
+  const eggs = engine.getPetEggs();
+  const eggHtml = eggs
+    .map((eg) => {
+      const def = PETS.find((p) => p.id === eg.pet);
+      const left = eg.readyAt - Date.now();
+      const ready = left <= 0;
+      const mm = Math.max(0, Math.ceil(left / 60000));
+      return `<div class="pet-card pet-egg">
+        <div class="pet-egg-ico">🥚</div>
+        <div class="pet-info">
+          <div class="pet-name">${def ? (isTr ? def.nameTr : def.nameEn) : eg.pet} ${isTr ? 'Yumurtası' : 'Egg'}</div>
+          <div class="pet-bonus">${ready ? (isTr ? 'Çatlamaya hazır!' : 'Ready to hatch!') : isTr ? `Kuluçkada · ${mm} dk kaldı` : `Incubating · ${mm} min left`}</div>
+        </div>
+        <button type="button" class="pet-btn ${ready ? 'pet-btn--use' : 'pet-btn--buy is-premium'}" data-egg="${eg.pet}" data-rush="${ready ? '0' : '1'}">${ready ? (isTr ? 'Çatlat!' : 'Hatch!') : `💎 ${EGG_RUSH_GEMS}`}</button>
+      </div>`;
+    })
+    .join('');
+  const foodHtml = `<div class="pet-food-row">🍖 ${isTr ? 'Ejder Yemi' : 'Dragon Treats'}: <b>${save.petFood ?? 0}</b> <span>${isTr ? '· Yem yoksa altınla beslenir' : '· Without treats, feeding costs gold'}</span></div>`;
+  petsList.innerHTML = foodHtml + eggHtml + PETS.map((p) => {
     const has = owned.includes(p.id);
     const active = save.activePet === p.id;
     const afford = p.currency === 'money' ? true : p.currency === 'gold' ? save.gold >= p.cost : save.gems >= p.cost;
     const curIcon = p.currency === 'money' ? '' : p.currency === 'gold' ? iconSvg('coin', 'pet-cur') : iconSvg('gem', 'pet-cur');
     const priceTxt = p.currency === 'money' ? (p.priceLabel ?? '') : formatCompactNum(p.cost);
     let btn: string;
+    const plv = engine.getPetLevel(p.id);
+    const feedBtn = has
+      ? plv >= PET_MAX_LEVEL
+        ? `<span class="pet-lv-max">${isTr ? 'MAKS' : 'MAX'}</span>`
+        : `<button type="button" class="pet-feed" data-feed="${p.id}">${(save.petFood ?? 0) >= petFoodCost(plv) ? `🍖 ${petFoodCost(plv)}` : `${iconSvg('coin', 'pet-cur')} ${formatCompactNum(petGoldCost(plv))}`} ${isTr ? 'Besle' : 'Feed'}</button>`
+      : '';
     if (active) btn = `<button type="button" class="pet-btn pet-btn--active" data-pet-equip="${p.id}">${isTr ? '✓ Yanında' : '✓ Following'}</button>`;
     else if (has) btn = `<button type="button" class="pet-btn pet-btn--use" data-pet-equip="${p.id}">${isTr ? 'Yanına Al' : 'Equip'}</button>`;
     else if (p.earnOnly) btn = `<button type="button" class="pet-btn pet-btn--locked" disabled>${isTr ? '🔒 Donmuş Mağara’da' : '🔒 Frozen Cave'}</button>`;
@@ -4586,9 +4662,10 @@ function renderPets(): void {
     return `<div class="pet-card${active ? ' is-active' : ''}${p.premium ? ' is-premium' : ''}">
       <canvas class="pet-ico" width="128" height="128" data-pet-ico="${p.id}"></canvas>
       <div class="pet-info">
-        <div class="pet-name">${isTr ? p.nameTr : p.nameEn}${p.premium ? ' <span class="pet-premium">PREMIUM</span>' : ''}</div>
+        <div class="pet-name">${isTr ? p.nameTr : p.nameEn}${has ? ` <span class="pet-lv">${isTr ? 'Sv.' : 'Lv.'}${plv}</span>` : ''}${p.premium && !p.earnOnly ? ' <span class="pet-premium">PREMIUM</span>' : ''}</div>
         <div class="pet-bonus">${isTr ? p.bonusTr : p.bonusEn}</div>
-        <div class="pet-ult">${isTr ? 'Savaşır · Ulti' : 'Fights · Ult'}: <b style="color:${PET_COMBAT[p.id].color}">${isTr ? PET_COMBAT[p.id].ultTr : PET_COMBAT[p.id].ultEn}</b></div>
+        <div class="pet-ult">${isTr ? 'Savaşır · Ulti' : 'Fights · Ult'}: <b style="color:${PET_COMBAT[p.id].color}">${isTr ? PET_COMBAT[p.id].ultTr : PET_COMBAT[p.id].ultEn}</b>${has && plv > 1 ? ` · ${isTr ? 'hasar' : 'dmg'} +%${(plv - 1) * 15}` : ''}</div>
+        ${feedBtn}
       </div>
       ${btn}
     </div>`;
@@ -4604,6 +4681,30 @@ function renderPets(): void {
 
 petsList.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
+  const egg = t.closest<HTMLElement>('[data-egg]');
+  if (egg?.dataset.egg) {
+    const pet = egg.dataset.egg;
+    const tr = engine.getSave().lang !== 'en';
+    if (engine.hatchEgg(pet, egg.dataset.rush === '1')) {
+      const def = PETS.find((p) => p.id === pet);
+      playHatch(pet, tr, def ? (tr ? def.nameTr : def.nameEn) : pet, () => {
+        refreshLobbyHeaderBadges();
+        renderPets();
+      });
+    } else setPetsMsg(tr ? `Yeterli elmasın yok (💎 ${EGG_RUSH_GEMS}).` : `Not enough gems (💎 ${EGG_RUSH_GEMS}).`, true);
+    return;
+  }
+  const feed = t.closest<HTMLElement>('[data-feed]');
+  if (feed?.dataset.feed) {
+    const tr = engine.getSave().lang !== 'en';
+    const res = engine.feedPet(feed.dataset.feed);
+    if (res === 'fed') {
+      refreshLobbyHeaderBadges();
+      renderPets();
+      setPetsMsg(tr ? `Afiyet olsun! Seviye ${engine.getPetLevel(feed.dataset.feed)}.` : `Yum! Level ${engine.getPetLevel(feed.dataset.feed)}.`, false);
+    } else setPetsMsg(tr ? 'Yeterli yem ya da altın yok.' : 'Not enough treats or gold.', true);
+    return;
+  }
   const buy = t.closest<HTMLElement>('[data-pet-buy]');
   const eq = t.closest<HTMLElement>('[data-pet-equip]');
   if (buy?.dataset.petBuy) {
@@ -5598,6 +5699,7 @@ document.getElementById('modesBtn')?.addEventListener('click', () => openModesPi
 // first time such a letter is drawn. Load them up front so popups never flash a fallback glyph.
 try {
   void document.fonts.load('400 24px "Titan One"', 'ğĞşŞİçÇöÖüÜ');
+  void document.fonts.load('400 24px "TitanI"', 'İ');
   void document.fonts.load('800 16px "Baloo 2"', 'ğĞşŞİçÇöÖüÜ');
 } catch {
   /* older WebViews */

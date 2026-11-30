@@ -5,6 +5,7 @@ import { drawFlags } from './drawFlags';
  * Art re-uses the game's own pixel-art creature sprites, shrunk and recoloured.
  */
 import { drawFullBodyEnemy } from './characters';
+import { drawIceDragon } from './iceDragon';
 import type { EnemyKind, RunBuild } from './types';
 
 export type PetId =
@@ -244,6 +245,16 @@ const FACES_RIGHT = new Set(['seabird']);
 export function drawPet(ctx: CanvasRenderingContext2D, id: string | null | undefined, x: number, y: number, time: number, scale = 1): void {
   const pet = getPet(id);
   if (!pet) return;
+  if (pet.id === 'icedragon') {
+    // Baby Ice Dragon: a small version of the cave dragon, flapping beside the hero (faces right)
+    const bob = Math.sin(time * 3.2 + x * 0.01) * 4 * scale - 22 * scale;
+    ctx.save();
+    ctx.translate(x, y + bob);
+    ctx.scale(-1, 1);
+    drawIceDragon(ctx, 0, 0, 0.17 * scale, { wake: 1, attack: 0, hitFlash: 0, time: time * 1.6 });
+    ctx.restore();
+    return;
+  }
   const L = pet.look;
   const bob = L.fly ? Math.sin(time * 3.2 + x * 0.01) * 4 * scale - 26 * scale : 0;
   ctx.save();

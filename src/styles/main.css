@@ -1,3 +1,13 @@
+/* Titan One has no capital dotted İ — the browser fell back to a thin font for it.
+   This face supplies only İ (U+0130), from Baloo 2 at its heaviest weight so it matches Titan's thickness. */
+@font-face {
+  font-family: 'TitanI';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url(/fonts/baloo2-latin-ext.woff2) format('woff2');
+  unicode-range: U+0130;
+}
 @font-face {
   font-family: 'Baloo 2';
   font-style: normal;
@@ -39,7 +49,7 @@
   --cream-mid: #f4e6c8;
   --wood-top: #c97222;
   --wood-bot: #8c4512;
-  --font-display: 'Titan One', 'Baloo 2', 'Fredoka', system-ui, sans-serif;
+  --font-display: 'TitanI', 'Titan One', 'Baloo 2', 'Fredoka', system-ui, sans-serif;
   --font-body: 'Baloo 2', system-ui, -apple-system, sans-serif;
 }
 
@@ -15836,3 +15846,22 @@ html.is-ios-app .game-viewport { block-size: var(--app-h, 100dvh) !important; }
   background: linear-gradient(#f87171, #b91c1c); box-shadow: 0 3px 0 #450a0a; }
 .relic-row:not(.is-on) .relic-toggle { background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 3px 0 #14532d; }
 .relic-empty { text-align: center; color: #94a3b8; font: 600 .8rem/1.4 var(--font-body, system-ui); padding: 12px; }
+
+/* Egg cinematics + pet growth */
+.egg-sheet { background: linear-gradient(180deg, #0b1d3f, #07142e); }
+.egg-cv { inline-size: 100%; aspect-ratio: 3 / 2; border-radius: 12px; border: 2px solid #1e3a8a; image-rendering: pixelated; }
+.egg-caption { text-align: center; font: 700 .86rem/1.45 var(--font-body, system-ui); color: #e0f2fe; min-block-size: 2.9em; }
+.egg-caption b { color: #a5f3fc; }
+.pet-food-row { padding: 8px 12px; border-radius: 12px; background: rgba(251, 191, 36, .12); border: 2px solid rgba(251, 191, 36, .4); color: #fde68a;
+  font: 700 .8rem/1.3 var(--font-body, system-ui); }
+.pet-food-row span { opacity: .75; font-weight: 600; font-size: .7rem; }
+.pet-egg { border-color: #7dd3fc !important; background: rgba(56, 189, 248, .1) !important; }
+.pet-egg-ico { font-size: 2.6rem; inline-size: 64px; text-align: center; animation: eggWobble 1.4s ease-in-out infinite; }
+@keyframes eggWobble { 25% { rotate: -8deg; } 75% { rotate: 8deg; } }
+.pet-lv { display: inline-block; padding: 1px 6px; border-radius: 6px; background: #22c55e; color: #fff; font: 400 .62rem/1.3 var(--font-display); vertical-align: middle; }
+.pet-feed { margin-block-start: 4px; padding: 4px 9px; border-radius: 9px; border: 2px solid #141218; background: linear-gradient(#fcd34d, #d97706); color: #3b1d06;
+  font: 400 .68rem/1 var(--font-display); box-shadow: 0 2px 0 #78350f; display: inline-flex; align-items: center; gap: 3px; }
+.pet-feed .pet-cur { inline-size: 12px; block-size: 12px; }
+.pet-lv-max { display: inline-block; margin-block-start: 4px; font: 400 .66rem/1 var(--font-display); color: #fde047; }
+.bh-line { display: flex; align-items: center; gap: 8px; font: 700 .78rem/1.3 var(--font-body, system-ui); }
+.bh-line i { display: inline-grid; place-items: center; inline-size: 20px; block-size: 20px; border-radius: 50%; border: 2px solid #141218; color: #fff; font-style: normal; font-size: .72rem; flex: none; }

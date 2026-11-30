@@ -120,6 +120,11 @@ export interface SaveData {
   duelLosses?: number;
   /** Pets: owned ids and the one following the hero */
   ownedPets?: string[];
+  /** Pet eggs incubating (real time) */
+  petEggs?: Array<{ pet: string; readyAt: number }>;
+  /** Pet growth level (1..10) and treats */
+  petLevels?: Record<string, number>;
+  petFood?: number;
   activePet?: string | null;
   /** ms timestamp of the last local write (cloud-save conflict resolution) */
   lastSavedAt?: number;
@@ -320,6 +325,8 @@ export interface CombatEnemy {
   rivalHero?: HeroId;
   /** Avenge stacks (+20% atk each) */
   enraged?: number;
+  /** Ice Dragon: seconds since it started waking */
+  wakeT?: number;
   /** World boss: health layers broken so far (undefined for every other foe) */
   wbLayers?: number;
   /** World boss: turns taken (it grows stronger every turn) */
@@ -336,7 +343,7 @@ export interface Projectile {
   damage: number;
   isCrit: boolean;
   fromEnemy: boolean;
-  kind: 'arrow' | 'axe' | 'dagger' | 'bolt' | 'enemy_bolt';
+  kind: 'arrow' | 'axe' | 'dagger' | 'bolt' | 'enemy_bolt' | 'icicle';
   bouncesLeft: number;
   hitIds: Set<number>;
 }
