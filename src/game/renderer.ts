@@ -65,6 +65,8 @@ export interface OriginalCupRenderState {
   /** Ascension tier of the active hero (0..2) — draws an aura */
   heroAscension?: number;
   petLevel?: number;
+  /** Pet attack animation in progress */
+  petAnim?: { t: number; dur: number; style: string; tx: number; ty: number; color: string; ult: boolean; targets: Array<{ x: number; y: number }>; shot?: string } | null;
   /** Swooping flyer: 0..1 dive progress, and the outcome once resolved */
   qteDive?: { t: number; result: 'none' | 'dodged' | 'hit'; since: number } | null;
   /** Hero jump height (px) */
@@ -1073,6 +1075,193 @@ export class OriginalCupRenderer {
     }
   }
 
+  /** Pet: trots behind the hero, and plays its own attack (lunge, dive, shot, breath, beam, buff). */
+  private drawPetWithAttack(ctx: CanvasRenderingContext2D, state: OriginalCupRenderState): void {
+    const id = state.petId as string;
+    const sc = CHAR_SCALE * 2.2 * (1 + 0.04 * ((state.petLevel ?? 1) - 1));
+    const homeX = state.heroX - (id === 'icedragon' ? 22 : 42);
+    const homeY = GROUND_Y + 2;
+    const pa = state.petAnim;
+    let px = homeX;
+    let py = homeY;
+    let atk = 0;
+    let alpha = 1;
+    let moving = state.heroIsWalking;
+    const ease = (v: number): number => 1 - (1 - v) * (1 - v);
+    if (pa) {
+      const f = Math.min(1, pa.t / pa.dur);
+      const travel = pa.style === 'dash' || pa.style === 'pounce' || pa.style === 'dive' || pa.style === 'phase' || pa.style === 'hop';
+      if (travel) {
+        const out = f < 0.4 ? ease(f / 0.4) : f < 0.55 ? 1 : 1 - ease((f - 0.55) / 0.45);
+        const reach = pa.style === 'hop' ? 0.45 : 1;
+        px = homeX + (pa.tx - homeX) * out * reach;
+        if (pa.style === 'pounce' || pa.style === 'hop') py = homeY - Math.sin(out * Math.PI) * (pa.style === 'hop' ? 26 : 48);
+        if (pa.style === 'dive') py = homeY - Math.sin(out * Math.PI) * 34 + out * 10;
+        if (pa.style === 'phase') alpha = 1 - Math.sin(out * Math.PI) * 0.85;
+        atk = f > 0.32 && f < 0.62 ? 1 : 0;
+        moving = f < 0.4 || f > 0.55;
+      } else {
+        const kick = f < 0.5 ? Math.sin((f / 0.5) * Math.PI) : 0;
+        px = homeX - kick * 6;
+        atk = f < 0.55 ? 1 : 0;
+        moving = false;
+      }
+    }
+    drawPet(ctx, id, px, py, state.time, sc, { moving, attack: atk, alpha });
+    if (pa) this.drawPetAttackFx(ctx, pa, homeX, homeY, sc, state.time);
+  }
+
+  private drawPetAttackFx(
+    ctx: CanvasRenderingContext2D,
+    pa: NonNullable<OriginalCupRenderState['petAnim']>,
+    homeX: number,
+    homeY: number,
+    sc: number,
+    time: number,
+  ): void {
+    const f = Math.min(1, pa.t / pa.dur);
+    const big = pa.ult ? 1.5 : 1;
+    const mouthX = homeX + 22 * sc * 0.45;
+    const mouthY = homeY - 30;
+    const targets = pa.targets.length ? pa.targets : [{ x: pa.tx, y: pa.ty }];
+    ctx.save();
+    const burst = (x: number, y: number, q: number, color: string): void => {
+      // pixel star burst at the hit point
+      ctx.globalAlpha = 1 - q;
+      ctx.fillStyle = color;
+      const r = (8 + q * 22) * big;
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        ctx.fillRect(Math.round(x + Math.cos(a) * r) - 2, Math.round(y + Math.sin(a) * r) - 2, 4, 4);
+      }
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(x) - 3, Math.round(y) - 3, 6, 6);
+      ctx.globalAlpha = 1;
+    };
+    if (pa.style === 'dash' || pa.style === 'pounce' || pa.style === 'dive' || pa.style === 'phase' || pa.style === 'hop') {
+      if (f > 0.34 && f < 0.75) {
+        const q = (f - 0.34) / 0.41;
+        for (const t of targets) {
+          if (pa.style === 'pounce' || pa.style === 'dive') {
+            // three claw slashes
+            ctx.strokeStyle = pa.color;
+            ctx.lineWidth = 3 * big;
+            ctx.globalAlpha = 1 - q;
+            for (let k = -1; k <= 1; k++) {
+              ctx.beginPath();
+              ctx.moveTo(t.x - 16 * big + k * 8, t.y - 18 * big);
+              ctx.lineTo(t.x + 10 * big + k * 8, t.y + 14 * big);
+              ctx.stroke();
+            }
+            ctx.globalAlpha = 1;
+          }
+          burst(t.x, t.y, q, pa.color);
+        }
+      }
+    } else if (pa.style === 'shoot') {
+      const t = targets[0];
+      const fly = Math.min(1, Math.max(0, (f - 0.08) / 0.34));
+      if (f < 0.42) {
+        const x = mouthX + (t.x - mouthX) * fly;
+        const y = mouthY + (t.y - mouthY) * fly - Math.sin(fly * Math.PI) * 18;
+        for (let k = 1; k <= 5; k++) {
+          const b = Math.max(0, fly - k * 0.04);
+          ctx.globalAlpha = 0.5 - k * 0.08;
+          ctx.fillStyle = pa.color;
+          const s = 7 - k;
+          ctx.fillRect(Math.round(mouthX + (t.x - mouthX) * b) - s / 2, Math.round(mouthY + (t.y - mouthY) * b - Math.sin(b * Math.PI) * 18) - s / 2, s, s);
+        }
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1.6 * big, 1.6 * big);
+        if (pa.shot === 'ice') {
+          ctx.rotate(Math.atan2(t.y - mouthY, t.x - mouthX));
+          ctx.fillStyle = '#e0f7ff';
+          ctx.beginPath();
+          ctx.moveTo(12, 0);
+          ctx.lineTo(-6, -5);
+          ctx.lineTo(-2, 0);
+          ctx.lineTo(-6, 5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#67e8f9';
+          ctx.fillRect(-4, -1, 10, 2);
+        } else {
+          const g = ctx.createRadialGradient(0, 0, 1, 0, 0, 10);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(0.4, pa.shot === 'fire' ? '#fdba74' : '#fde68a');
+          g.addColorStop(1, pa.shot === 'fire' ? 'rgba(234,88,12,0)' : 'rgba(234,179,8,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, 10, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (f < 0.7) burst(t.x, t.y, (f - 0.42) / 0.28, pa.color);
+    } else if (pa.style === 'breath') {
+      // a cone of shards / flames rolling over every target
+      const live = f > 0.12 && f < 0.75;
+      if (live) {
+        for (const t of targets) {
+          for (let k = 0; k < 14; k++) {
+            const ph = ((time * 2.6 + k / 14) % 1 + 1) % 1;
+            const sx = mouthX + (t.x - mouthX) * ph + Math.sin(k * 7.1 + time * 9) * 10 * ph;
+            const sy = mouthY + (t.y - mouthY) * ph + Math.cos(k * 3.7 + time * 7) * 12 * ph;
+            const s = 3 + ph * 5;
+            ctx.globalAlpha = 0.9 - ph * 0.5;
+            ctx.fillStyle = k % 3 === 0 ? '#ffffff' : pa.color;
+            if (pa.shot === 'ice') {
+              ctx.save();
+              ctx.translate(sx, sy);
+              ctx.rotate(k + time * 4);
+              ctx.fillRect(-s / 2, -1, s, 2);
+              ctx.fillRect(-1, -s / 2, 2, s);
+              ctx.restore();
+            } else ctx.fillRect(Math.round(sx - s / 2), Math.round(sy - s / 2), s, s);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+      if (f > 0.45 && f < 0.85) for (const t of targets) burst(t.x, t.y, (f - 0.45) / 0.4, pa.color);
+    } else if (pa.style === 'beam') {
+      const t = targets[0];
+      if (f > 0.15 && f < 0.65) {
+        const w = (4 + Math.sin(time * 40) * 1.5) * big;
+        ctx.strokeStyle = pa.color;
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = w * 2.6;
+        ctx.beginPath();
+        ctx.moveTo(mouthX, mouthY - 20);
+        ctx.lineTo(t.x, t.y);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = w;
+        ctx.stroke();
+      }
+      if (f > 0.35 && f < 0.75) burst(t.x, t.y, (f - 0.35) / 0.4, pa.color);
+    } else if (pa.style === 'buff') {
+      // ring + rising sparkles around the hero
+      const q = Math.min(1, f / 0.7);
+      const hx = homeX + 42;
+      ctx.strokeStyle = pa.color;
+      ctx.globalAlpha = 1 - q;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(hx, homeY - 4, 18 + q * 40, 6 + q * 12, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let k = 0; k < 8; k++) {
+        const sx = hx - 24 + ((k * 13) % 48);
+        const sy = homeY - 10 - q * (50 + (k % 3) * 14);
+        ctx.fillStyle = k % 2 ? '#ffffff' : pa.color;
+        ctx.fillRect(Math.round(sx), Math.round(sy), 3, 3);
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+  }
+
   /** Frozen Cave: a narrow ice tunnel painted over the backdrop (world space, behind the characters). */
   private drawCaveTint(ctx: CanvasRenderingContext2D, time = 0): void {
     const top = -900;
@@ -1741,7 +1930,7 @@ export class OriginalCupRenderer {
     if (state.attackFx?.length) this.drawAttackFx(ctx, state);
 
     // Pet companion floats / trots just behind the hero
-    if (state.petId) drawPet(ctx, state.petId, state.heroX - (state.petId === 'icedragon' ? 22 : 42), GROUND_Y + 2, state.time, CHAR_SCALE * 2.2 * (1 + 0.04 * ((state.petLevel ?? 1) - 1)));
+    if (state.petId) this.drawPetWithAttack(ctx, state);
 
     // Authentic Cup Heroes Shield Badge + Green HP Bar ABOVE Hero
     this.drawHeroOverheadBar(ctx, state.heroX, GROUND_Y - Math.round(82 * CHAR_SCALE), state.heroHp, state.heroMaxHp, state.heroArmorPct);

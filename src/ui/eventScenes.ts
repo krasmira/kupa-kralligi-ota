@@ -5,6 +5,32 @@
  */
 import { drawFullBodyHero } from '../game/characters';
 import type { HeroId } from '../game/types';
+import { GROUND_Y } from '../game/types';
+import { drawLegacyForestMap } from '../game/legacyAssets';
+import { drawBiomeGround } from '../game/ground';
+import { getSeasonBiome } from '../game/data';
+
+let sceneChapter = 1;
+/** Scenes are painted on the real biome of the chapter being played. */
+export function setSceneChapter(ch: number): void {
+  sceneChapter = Math.max(1, Math.floor(ch) || 1);
+}
+function biomeBackdrop(ctx: CanvasRenderingContext2D, groundPx: number, time: number): boolean {
+  const s = 0.62;
+  ctx.save();
+  ctx.translate(93 - 220 * s, groundPx - GROUND_Y * s);
+  ctx.scale(s, s);
+  let ok = false;
+  try {
+    ok = drawLegacyForestMap(ctx, 440, 374, 0, sceneChapter, time);
+    if (ok) drawBiomeGround(ctx, getSeasonBiome(sceneChapter).season, -320, 760, GROUND_Y - 8, GROUND_Y + 420, 0);
+  } catch {
+    ok = false;
+  }
+  ctx.restore();
+  ctx.imageSmoothingEnabled = false;
+  return ok;
+}
 
 export type SceneKind = 'rocks' | 'swamp' | 'altar' | 'cave' | 'bridge';
 export type SceneState = 'closed' | 'success' | 'fail' | 'skip';
@@ -56,22 +82,27 @@ export function drawEventScene(cv: HTMLCanvasElement, kind: SceneKind, state: Sc
 
   if (kind === 'bridge') {
     // dusk sky, far mountains, two cliffs, rope bridge over a spike pit
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#3b2a5c');
-    g.addColorStop(1, '#c2677a');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    for (let x = 0; x < 62; x++) {
-      const m = 18 + Math.round(Math.abs(((x * 0.21) % 2) - 1) * 7 + Math.sin(x * 0.5) * 1.2);
-      P(x, m, 1, groundY - m, '#5b3f6e');
+    const hasBg = biomeBackdrop(ctx, groundY * U, time);
+    if (!hasBg) {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#3b2a5c');
+      g.addColorStop(1, '#c2677a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      for (let x = 0; x < 62; x++) {
+        const m = 18 + Math.round(Math.abs(((x * 0.21) % 2) - 1) * 7 + Math.sin(x * 0.5) * 1.2);
+        P(x, m, 1, groundY - m, '#5b3f6e');
+      }
     }
     const L = 17, R = 45, mid = (L + R) / 2;
-    // chasm
-    P(L, groundY, R - L, 10, '#1c1424');
-    P(L, groundY + 6, R - L, 4, '#120c18');
+    // chasm cut into the ground
+    P(L, groundY - 0.5, R - L, 11, '#1c1424');
+    P(L, groundY + 4, R - L, 7, '#120c18');
+    P(L, groundY - 0.5, 0.8, 11, '#0a0610');
+    P(R - 0.8, groundY - 0.5, 0.8, 11, '#0a0610');
     for (let x = L + 1; x < R - 1; x += 3) { P(x, groundY + 7, 1.6, 3, '#d4d4d8'); P(x + 0.4, groundY + 6, 0.8, 1, '#ffffff'); }
-    // cliffs
-    for (const [x0, x1] of [[0, L], [R, 62]]) {
+    // cliffs (only when the biome art is missing)
+    for (const [x0, x1] of hasBg ? [] : [[0, L], [R, 62]]) {
       P(x0, groundY, x1 - x0, 10, '#78716c');
       P(x0, groundY, x1 - x0, 1.4, '#65a30d');
       P(x0, groundY + 1.4, x1 - x0, 0.6, '#3f6212');
@@ -134,20 +165,25 @@ export function drawEventScene(cv: HTMLCanvasElement, kind: SceneKind, state: Sc
 
   if (kind === 'rocks') {
     // dusk sky + a cliff on the right
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#7c5c4a');
-    g.addColorStop(1, '#d6a77a');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
+    const hasBg = biomeBackdrop(ctx, groundY * U, time);
+    if (!hasBg) {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#7c5c4a');
+      g.addColorStop(1, '#d6a77a');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
     for (let x = 34; x < 62; x++) {
       const top = 4 + Math.round((62 - x) * 0.55 + Math.sin(x * 0.9) * 1.5);
       P(x, top, 1, groundY - top, x % 3 ? '#5b4636' : '#4a3a2d');
       P(x, top, 1, 1, '#8a6d55');
     }
-    P(0, groundY, 62, 10, '#6b4f3a');
-    P(0, groundY, 62, 1, '#a07a58');
-    const r = rnd(7);
-    for (let i = 0; i < 9; i++) P(r() * 60, groundY + 2 + r() * 7, 1, 1, '#4a3626');
+    if (!hasBg) {
+      P(0, groundY, 62, 10, '#6b4f3a');
+      P(0, groundY, 62, 1, '#a07a58');
+      const r = rnd(7);
+      for (let i = 0; i < 9; i++) P(r() * 60, groundY + 2 + r() * 7, 1, 1, '#4a3626');
+    }
     // falling rocks (loop while waiting, rain during the outcome)
     const n = state === 'closed' ? 3 : 6;
     for (let i = 0; i < n; i++) {
@@ -188,25 +224,70 @@ export function drawEventScene(cv: HTMLCanvasElement, kind: SceneKind, state: Sc
   }
 
   if (kind === 'swamp') {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#1e3a2a');
-    g.addColorStop(1, '#3f6212');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    // dead trees
-    for (const tx of [6, 52]) {
-      P(tx, 8, 2, groundY - 8, '#2d1f14');
-      P(tx - 3, 14, 3, 1, '#2d1f14');
-      P(tx + 2, 18, 4, 1, '#2d1f14');
+    if (!biomeBackdrop(ctx, groundY * U, time)) {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, '#1e3a2a');
+      g.addColorStop(1, '#3f6212');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      P(0, groundY, 62, 10, '#365314');
     }
-    // bog
-    P(0, groundY, 62, 10, '#365314');
-    P(14, groundY - 1, 34, 11, '#4d7c0f');
-    for (let x = 14; x < 48; x++) P(x, groundY - 1 + Math.round(Math.sin(x * 0.7 + time * 3) * 0.4), 1, 1, '#84cc16');
-    // bubbles
-    for (let i = 0; i < 5; i++) {
-      const t = (((time * 0.7 + i / 5) % 1) + 1) % 1;
-      P(18 + i * 6, groundY - 1 - t * 6, 1, 1, `rgba(190, 242, 100, ${1 - t})`);
+    // poisonous haze over the whole scene
+    ctx.fillStyle = 'rgba(40, 90, 20, 0.22)';
+    ctx.fillRect(0, 0, W, H);
+    const X0 = 13, X1 = 49;
+    // muddy banks
+    P(X0 - 2, groundY - 0.5, 3, 2, '#3b2a14');
+    P(X1 - 1, groundY - 0.5, 3, 2, '#3b2a14');
+    // the bog pool (rounded bottom, darker with depth)
+    const deep = ['#65a30d', '#4d7c0f', '#3f6212', '#365314', '#2b4310', '#22360c', '#1a2e05', '#142405', '#101d04'];
+    for (let r = 0; r < deep.length; r++) {
+      const y = groundY + r;
+      const e = Math.max(0, r - 4) * 1.6;
+      P(X0 + e, y, X1 - X0 - e * 2, 1, deep[r]);
+    }
+    // glossy surface with drifting ripples
+    P(X0, groundY - 0.4, X1 - X0, 0.8, '#84cc16');
+    for (let k = 0; k < 6; k++) {
+      const rx = X0 + 2 + (((time * 3 + k * 6.3) % (X1 - X0 - 6)) + (X1 - X0 - 6)) % (X1 - X0 - 6);
+      P(rx, groundY + 1 + (k % 3), 3, 0.6, 'rgba(190, 242, 100, 0.55)');
+    }
+    // lily pads
+    for (const lx of [19, 37]) {
+      P(lx, groundY + 0.3, 4, 1, '#166534');
+      P(lx + 0.5, groundY + 0.3, 3, 0.5, '#22c55e');
+      P(lx + 2, groundY + 0.3, 0.6, 1, deep[1]);
+    }
+    // reeds & cattails on the banks
+    for (const [rx, hgt] of [[10.5, 8], [12, 6], [49.5, 7], [51, 9], [52.5, 5]] as const) {
+      const sway = Math.sin(time * 2 + rx) * 0.5;
+      P(rx + sway * 0.5, groundY - hgt, 0.7, hgt, '#4d7c0f');
+      P(rx + sway, groundY - hgt - 1.6, 1, 2, '#7c2d12');
+    }
+    // bubbles that rise and pop into a ring
+    for (let i = 0; i < 6; i++) {
+      const t = (((time * 0.65 + i / 6) % 1) + 1) % 1;
+      const bx = X0 + 4 + i * 5.3;
+      if (t < 0.75) {
+        const by = groundY + 3 - t * 5;
+        P(bx, by, 1.2, 1.2, `rgba(190, 242, 100, ${0.9 - t})`);
+        P(bx + 0.3, by + 0.2, 0.5, 0.5, 'rgba(255,255,255,0.7)');
+      } else {
+        const q = (t - 0.75) / 0.25;
+        ctx.strokeStyle = `rgba(190, 242, 100, ${1 - q})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse((bx + 0.6) * U, (groundY - 0.2) * U, 2 + q * 6, 1 + q * 2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    // toxic mist wisps
+    for (let i = 0; i < 4; i++) {
+      const mx = ((time * 4 + i * 17) % 70) - 6;
+      ctx.fillStyle = 'rgba(163, 230, 53, 0.16)';
+      ctx.beginPath();
+      ctx.ellipse(mx * U, (groundY - 3 - (i % 2) * 2) * U, 22, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
     const bogClip = (draw: () => void): void => {
       ctx.save();
@@ -217,21 +298,22 @@ export function drawEventScene(cv: HTMLCanvasElement, kind: SceneKind, state: Sc
       ctx.restore();
     };
     if (state === 'closed' || state === 'skip') {
-      hero(8 * U, groundY * U, 0, 0.7);
+      hero(6 * U, groundY * U, 0, 0.7);
       return;
     }
     if (state === 'success') {
-      const x = 8 * U + (54 - 8) * U * p;
-      const inBog = x > 14 * U && x < 48 * U;
-      const sink = inBog ? Math.sin(((x / U - 14) / 34) * Math.PI) * 9 : 0;
+      const x = 6 * U + (56 - 6) * U * p;
+      const inBog = x > X0 * U && x < X1 * U;
+      const sink = inBog ? Math.sin(((x / U - X0) / (X1 - X0)) * Math.PI) * 9 : 0;
       bogClip(() => hero(x, groundY * U + sink, 0, 0.7, 0, p < 1));
+      if (inBog) for (let k = 0; k < 3; k++) P(x / U - 3 + k * 3, groundY - 1 - ((time * 8 + k) % 2), 1, 1, '#bef264');
       if (p >= 1) for (let k = 0; k < 4; k++) P(49 + k * 3, 18 + (k % 2) * 3, 1, 1, '#fde047');
       return;
     }
     // fail: sinks to the waist, green poison flashes
     const q = Math.min(1, p / 0.45);
-    const x = 8 * U + (30 - 8) * U * q;
-    const sink = p > 0.45 ? Math.min(14, (p - 0.45) * 30) : Math.max(0, (x / U - 14)) * 0.3;
+    const x = 6 * U + (30 - 6) * U * q;
+    const sink = p > 0.45 ? Math.min(14, (p - 0.45) * 30) : Math.max(0, x / U - X0) * 0.3;
     bogClip(() => hero(x, groundY * U + sink, 0, 0.7, p > 0.5 ? 0.35 + 0.35 * Math.sin(time * 14) : 0, p < 0.45));
     if (p > 0.5) for (let k = 0; k < 4; k++) P(x / U - 4 + k * 3, groundY - 14 - ((time * 6 + k) % 4), 1, 1, '#a3e635');
     return;

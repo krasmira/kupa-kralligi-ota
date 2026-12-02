@@ -87,6 +87,21 @@ import {
   type ModeResult,
 } from './types';
 
+export type PetAttackStyle = 'dash' | 'dive' | 'pounce' | 'shoot' | 'beam' | 'breath' | 'phase' | 'hop' | 'buff';
+/** How each pet attacks: basic move, and its ultimate. */
+const PET_STYLE: Record<string, { basic: PetAttackStyle; ult: PetAttackStyle; shot?: string }> = {
+  bee: { basic: 'dash', ult: 'dash' },
+  snail: { basic: 'hop', ult: 'buff' },
+  crow: { basic: 'dive', ult: 'dive' },
+  emberskull: { basic: 'shoot', ult: 'breath', shot: 'fire' },
+  ghost: { basic: 'phase', ult: 'buff' },
+  eye: { basic: 'beam', ult: 'beam' },
+  wolf: { basic: 'pounce', ult: 'pounce' },
+  seabird: { basic: 'dive', ult: 'dive' },
+  golddragon: { basic: 'shoot', ult: 'breath', shot: 'gold' },
+  phoenix: { basic: 'dive', ult: 'buff' },
+  icedragon: { basic: 'shoot', ult: 'breath', shot: 'ice' },
+};
 export type WaveEventKind = 'chest' | 'trap' | 'merchant' | 'potion' | 'loot' | 'secret' | 'cave' | 'dragon';
 export interface WaveEvent {
   kind: WaveEventKind;
@@ -941,6 +956,8 @@ export class OriginalCupEngine {
     this.heroFrozenTurns = 0;
     this.petTurns = 0;
     this.petActedThisTurn = false;
+    this.petAnim = null;
+    this.petHits = [];
     this.qte = null;
     this.qteNextAt = 0;
     this.runGemsEarned = 0;
@@ -5620,6 +5637,9 @@ export class OriginalCupEngine {
   private qteResult: { kind: 'dodged' | 'hit'; at: number } | null = null;
   private qteStart = 0;
   private attackFx: Array<{ kind: 'claw' | 'rocks'; x: number; y: number; life: number }> = [];
+  /** Pet attack animation (drawn by the renderer) and the hits that land when it connects. */
+  private petAnim: { t: number; dur: number; style: PetAttackStyle; tx: number; ty: number; color: string; ult: boolean; targets: Array<{ x: number; y: number }> } | null = null;
+  private petHits: Array<{ at: number; fn: () => void }> = [];
 
   private getQteDive(): { t: number; result: 'none' | 'dodged' | 'hit'; since: number } | null {
     if (this.qte && !this.qte.done) return { t: (this.elapsedSec - this.qteStart) / Math.max(0.1, this.qte.until - this.qteStart), result: 'none', since: 0 };
@@ -5636,6 +5656,31 @@ export class OriginalCupEngine {
     }
     for (const f of this.attackFx) f.life -= rawDt;
     if (this.attackFx.length) this.attackFx = this.attackFx.filter((f) => f.life > 0);
+    if (this.petAnim) {
+      this.petAnim.t += rawDt;
+      if (this.petAnim.t >= this.petAnim.dur) this.petAnim = null;
+    }
+    if (this.petHits.length) {
+      const el = this.petAnim ? this.petAnim.t : 99;
+      const due = this.petHits.filter((h) => h.at <= el);
+      this.petHits = this.petHits.filter((h) => h.at > el);
+      for (const h of due) h.fn();
+    }
+  }
+
+  /** Starts the pet's attack animation; returns when (seconds) the hit should land. */
+  private startPetAnim(id: string, ult: boolean, targets: CombatEnemy[], color: string): number {
+    const st = PET_STYLE[id] ?? { basic: 'dash', ult: 'dash' };
+    const style = ult ? st.ult : st.basic;
+    const t0 = targets[0];
+    const tx = t0 ? t0.x - 26 * t0.scale : this.heroX + 80;
+    const ty = t0 ? t0.y - 40 * t0.scale : GROUND_Y - 40;
+    const dur = style === 'buff' ? 0.8 : style === 'breath' ? 0.95 : style === 'beam' ? 0.75 : 0.7;
+    const impact = style === 'buff' ? 0.35 : style === 'breath' ? 0.45 : style === 'beam' ? 0.35 : style === 'shoot' ? 0.42 : 0.3;
+    this.petAnim = { t: 0, dur, style, tx, ty, color, ult, targets: targets.map((e) => ({ x: e.x, y: e.y - 40 * e.scale })) };
+    // keep the enemies waiting until the pet is back in place
+    this.turnTimer = Math.max(this.turnTimer, dur + 0.1);
+    return impact;
   }
 
   isInCave(): boolean {
@@ -5761,7 +5806,8 @@ export class OriginalCupEngine {
     this.petTurns += 1;
     const px = this.heroX - 42;
     const py = GROUND_Y - 30;
-    const zap = (e: CombatEnemy, mult: number, color: string): void => {
+    let hitAt = 0;
+    const zapNow = (e: CombatEnemy, mult: number, color: string): void => {
       if (e.dead) return;
       const d = Math.max(1, Math.round(atk * mult));
       e.hp -= d;
@@ -5770,11 +5816,19 @@ export class OriginalCupEngine {
       this.floatingTexts.push({ x: e.x + 10, y: e.y - 70 * e.scale, vy: -30, text: `-${d}`, color, scale: 0.85, life: 0.7, maxLife: 0.7 });
       if (e.hp <= 0) this.killEnemy(e);
     };
+    const zap = (e: CombatEnemy, mult: number, color: string): void => {
+      this.petHits.push({ at: hitAt, fn: () => zapNow(e, mult, color) });
+    };
     if (this.petTurns % kit.ultEvery !== 0) {
       const t = alive[Math.floor(Math.random() * alive.length)];
+      hitAt = this.startPetAnim(id, false, [t], kit.color);
       this.spawnSparks(px, py, kit.color, 5, 120);
       zap(t, kit.hitPct, kit.color);
       return;
+    }
+    {
+      const ultTargets = id === 'eye' ? [alive.reduce((a, b) => (b.hp > a.hp ? b : a), alive[0])] : id === 'seabird' ? [alive[alive.length - 1]] : id === 'crow' || id === 'wolf' ? [alive[0]] : alive;
+      hitAt = this.startPetAnim(id, true, ultTargets, kit.color);
     }
     // Ultimate
     this.floatingTexts.push({ x: px + 20, y: GROUND_Y - 104, vy: -24, text: tr ? kit.ultTr : kit.ultEn, color: kit.color, scale: 1.05, life: 1, maxLife: 1 });
@@ -6495,6 +6549,7 @@ export class OriginalCupEngine {
       heroAscension: this.save.ascension?.[this.save.selectedHero] ?? 0,
       cave: this.caveStep > 0,
       petLevel: this.save.petLevels?.[this.save.activePet ?? ''] ?? 1,
+      petAnim: this.petAnim ? { ...this.petAnim, shot: PET_STYLE[this.save.activePet ?? '']?.shot } : null,
       qteDive: this.getQteDive(),
       heroJumpY: this.heroJumpY,
       attackFx: this.attackFx,

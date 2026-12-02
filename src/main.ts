@@ -12,10 +12,11 @@ import { playChestOpening } from './ui/chestOpen';
 import { music } from './game/music';
 import { getSeasonBiome as musicSeasonOf } from './game/data';
 import { CHEST_ART, MERCHANT_PX } from './ui/eventArt';
+import { idlePixelChest, openPixelChest } from './ui/pixelChest';
 import { getRelic } from './game/relics';
 import { HERO_LORE } from './game/heroLore';
 import { BEHAVIOUR_INFO } from './game/modifiers';
-import { animateEventScene, idleEventScene, type SceneKind, type SceneState } from './ui/eventScenes';
+import { animateEventScene, idleEventScene, setSceneChapter, type SceneKind, type SceneState } from './ui/eventScenes';
 import { playEggFind, playHatch } from './ui/eggScene';
 
 /** Hero story sheet (Heroes tab → 📜 Hikâye). */
@@ -563,6 +564,8 @@ const engine = new OriginalCupEngine(canvas, {
     }, 600);
   },
 });
+// Open the lobby on the furthest chapter reached (the one after the last cleared).
+lobbyChapter = Math.max(1, Math.min(CHAPTERS.length, engine.getSave().bestChapter ?? 1));
 
 /**
  * Full-Bleed Animated Legacy-Fantasy Biome World behind the Home Lobby!
@@ -891,7 +894,7 @@ function enterLobby(tab: LobbyTab = 'play'): void {
   lobbyScreen.hidden = false;
   battleScreen.hidden = true;
   battlePauseActions.hidden = true;
-  lobbyChapter = engine.getSave().chapter;
+  lobbyChapter = Math.max(1, Math.min(CHAPTERS.length, engine.getSave().bestChapter ?? engine.getSave().chapter));
   setLobbyTab(tab);
   refreshLobbyUI();
   startLobbyAnimLoop();
@@ -4675,7 +4678,7 @@ function renderPets(): void {
     if (!ctx) return;
     ctx.clearRect(0, 0, c.width, c.height);
     const def = PETS.find((p) => p.id === c.dataset.petIco);
-    drawPet(ctx, c.dataset.petIco, 64, def?.look.fly ? 176 : 112, 0.3, 3.4);
+    drawPet(ctx, c.dataset.petIco, 64, def?.look.fly ? 176 : 112, 0.3, 3.4, { moving: false });
   });
 }
 
@@ -4747,6 +4750,7 @@ function showWaveEvent(ev: WaveEvent): void {
   $('evHero').className = `pf-hero ev-hero ev-hero--${ev.kind}`;
   $('eventIco').classList.remove('is-opening', 'is-burst');
   const sceneKind: SceneKind | null = ev.kind === 'cave' ? 'cave' : ev.kind === 'trap' ? ((ev.variant && ev.variant !== 'bridge' ? ev.variant : 'bridge') as SceneKind) : null;
+  setSceneChapter(engine.getSave().chapter);
   if (sceneKind) {
     $('eventIco').innerHTML = `<canvas class="ev-trap-cv" width="186" height="138"></canvas>`;
     idleEventScene($('eventIco').querySelector('canvas') as HTMLCanvasElement, sceneKind, engine.getSave().selectedHero);
@@ -4768,6 +4772,10 @@ function showWaveEvent(ev: WaveEvent): void {
     const cv = $('eventIco').querySelector('canvas') as HTMLCanvasElement;
     whenTrapReady(() => drawTrapScene(cv, 'closed', engine.getSave().selectedHero, 0));
   } else $('eventIco').innerHTML = ev.kind === 'chest' ? CHEST_ART : MERCHANT_PX;
+  if (ev.kind === 'chest') {
+    const ccv = $('eventIco').querySelector('canvas.ev-chest-cv') as HTMLCanvasElement | null;
+    if (ccv) idlePixelChest(ccv);
+  }
   const res = $('eventResult');
   res.hidden = true;
   const box = $('eventChoices');
@@ -4821,6 +4829,8 @@ function showWaveEvent(ev: WaveEvent): void {
       // Chest: shake -> burst of coins & light -> then the reward text
       const opening = ev.kind === 'chest' && i === 0;
       if (opening) {
+        const ccv = art.querySelector('canvas.ev-chest-cv') as HTMLCanvasElement | null;
+        if (ccv) openPixelChest(ccv);
         art.classList.remove('is-opening', 'is-burst');
         void art.offsetWidth;
         art.classList.add('is-opening');

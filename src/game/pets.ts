@@ -5,6 +5,8 @@ import { drawFlags } from './drawFlags';
  * Art re-uses the game's own pixel-art creature sprites, shrunk and recoloured.
  */
 import { drawFullBodyEnemy } from './characters';
+import { drawBaked } from './filterCache';
+import { gothicAssets } from './gothicAssets';
 import type { EnemyKind, RunBuild } from './types';
 
 export type PetId =
@@ -238,15 +240,79 @@ export function petWaveRegenPct(id: string | null | undefined): number {
   return id === 'ghost' || id === 'phoenix' ? 0.06 : 0;
 }
 
-/** Draws a pet facing right (it follows the hero). y = ground line. */
+
+/** Baby Ice Dragon: the game's own dragon sprite (it only has an idle sheet), given a real
+ *  walk cycle by moving the front and back legs in turn while the body bobs. */
+let dragonOff: HTMLCanvasElement | null = null;
+function drawWalkingIceDragon(ctx: CanvasRenderingContext2D, scale: number, time: number, tint: string, animTime = time): boolean {
+  const sheet = gothicAssets.get('dragon_idle');
+  if (!sheet) return false;
+  const FW = 144, FH = 64, PAD = 4;
+  if (!dragonOff) { dragonOff = document.createElement('canvas'); dragonOff.width = FW; dragonOff.height = FH + PAD; }
+  const o = dragonOff.getContext('2d');
+  if (!o) return false;
+  o.clearRect(0, 0, FW, FH + PAD);
+  o.imageSmoothingEnabled = false;
+  o.filter = tint;
+  const fx = (Math.floor(animTime * 7.8) % 6) * FW;
+  const t = time * 9;
+  const bob = Math.round(Math.abs(Math.sin(t)) * 1.4);
+  // body (legs cut out), bobbing with the steps
+  o.save();
+  o.beginPath();
+  o.rect(0, 0, FW, FH + PAD);
+  o.rect(108, 56, -34, 8); // hole where the legs are (counter-clockwise)
+  o.clip('evenodd');
+  drawBaked(o, sheet, fx, 0, FW, FH, 0, PAD - bob, FW, FH);
+  o.restore();
+  // legs: front (x 74-92) and back (x 92-108) step in turn; "forward" = left in the sheet
+  const leg = (x0: number, w: number, ph: number): void => {
+    const lift = Math.round(Math.max(0, Math.sin(t + ph)) * 3);
+    const dx = Math.round(-Math.cos(t + ph) * 2.6);
+    drawBaked(o, sheet, fx + x0, 56, w, 8, x0 + dx, 56 + PAD - lift, w, 8);
+  };
+  leg(92, 16, Math.PI);
+  leg(74, 18, 0);
+  o.filter = 'none';
+  const ds = 1.75 * scale;
+  const dw = FW * ds, dh = (FH + PAD) * ds;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  {
+    ctx.fillStyle = 'rgba(10, 14, 22, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(6 * ds, 1, 22 * ds, 3.5 * ds, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // sprite body centre is around x≈90 of the frame; keep the feet on y
+  ctx.drawImage(dragonOff, -90 * ds, -dh + 2 * ds, dw, dh);
+  ctx.restore();
+  return true;
+}
+
 const FACES_RIGHT = new Set(['seabird']);
 
-export function drawPet(ctx: CanvasRenderingContext2D, id: string | null | undefined, x: number, y: number, time: number, scale = 1): void {
+export interface PetDrawOpts {
+  /** Walking with the hero (steps) vs standing still (breathing). */
+  moving?: boolean;
+  /** 0..1 attack pose (lunge / bite). */
+  attack?: number;
+  alpha?: number;
+}
+
+/** Draws a pet facing right (it follows the hero). y = ground line. */
+export function drawPet(ctx: CanvasRenderingContext2D, id: string | null | undefined, x: number, y: number, time: number, scale = 1, opts: PetDrawOpts = {}): void {
   const pet = getPet(id);
   if (!pet) return;
   const L = pet.look;
-  const bob = L.fly ? Math.sin(time * 3.2 + x * 0.01) * 4 * scale - 26 * scale : 0;
+  const moving = opts.moving ?? true;
+  const atk = opts.attack ?? 0;
+  // flyers flap faster while travelling; walkers bounce on every step
+  const flap = moving ? 6 : 3.2;
+  const step = moving && !L.fly ? Math.abs(Math.sin(time * 9)) : 0;
+  const bob = L.fly ? Math.sin(time * flap + x * 0.01) * 4 * scale - 26 * scale : -step * 3.2 * scale;
   ctx.save();
+  if (opts.alpha !== undefined) ctx.globalAlpha *= opts.alpha;
   ctx.translate(x, y + bob);
   if (pet.premium) {
     const g = ctx.createRadialGradient(0, -14 * scale, 2, 0, -14 * scale, 30 * scale);
@@ -257,20 +323,31 @@ export function drawPet(ctx: CanvasRenderingContext2D, id: string | null | undef
     ctx.arc(0, -14 * scale, 30 * scale, 0, Math.PI * 2);
     ctx.fill();
   }
+  // walking: little forward tilt on each step; idle: slow breathing; attack: lean in + stretch
+  if (moving && !L.fly) ctx.rotate(Math.sin(time * 9) * 0.05);
+  if (!moving && !L.fly) ctx.scale(1 + Math.sin(time * 2.4) * 0.015, 1 - Math.sin(time * 2.4) * 0.02);
+  if (atk > 0) {
+    ctx.rotate(0.12 * atk);
+    ctx.scale(1 + 0.12 * atk, 1 - 0.06 * atk);
+  }
   // Most creature sprites face left -> mirror them so pets face the way the hero runs.
   // These sheets already face right, so they stay as they are.
   if (!FACES_RIGHT.has(pet.id)) ctx.scale(-1, 1);
+  if (pet.id === 'icedragon' && drawWalkingIceDragon(ctx, L.scale * scale, moving ? time : 0, L.tint, time)) {
+    ctx.restore();
+    return;
+  }
   drawFlags.noShadow = true;
   try {
-  drawFullBodyEnemy(ctx, L.kind, 0, 0, {
-    walkPhase: time * 6,
-    isWalking: !L.fly,
-    attackAnim: 0,
-    hitFlash: 0,
-    scale: L.scale * scale,
-    chapter: L.chapter,
-    tint: L.tint || undefined,
-  });
+    drawFullBodyEnemy(ctx, L.kind, 0, 0, {
+      walkPhase: time * (moving ? 7 : 4),
+      isWalking: !L.fly && moving,
+      attackAnim: atk,
+      hitFlash: 0,
+      scale: L.scale * scale,
+      chapter: L.chapter,
+      tint: L.tint || undefined,
+    });
   } finally {
     drawFlags.noShadow = false;
   }

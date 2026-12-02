@@ -27,18 +27,20 @@ try {
 
   # 3. Determine & bump version in package.json
   $pkgPath = "$projectRoot\package.json"
-  $pkg = Get-Content $pkgPath -Raw | ConvertFrom-Json
+  # Read/write as UTF-8 text and only swap the version string. (ConvertFrom/To-Json in
+  # Windows PowerShell re-encoded the file every run and blew package.json up to 1 GB.)
+  $raw = [System.IO.File]::ReadAllText($pkgPath, [System.Text.Encoding]::UTF8)
+  $verRe = [regex]'"version"\s*:\s*"(\d+)\.(\d+)\.(\d+)"'
+  $m = $verRe.Match($raw)
+  if (-not $m.Success) { throw "package.json icinde surum bulunamadi." }
   if ([string]::IsNullOrWhiteSpace($Version)) {
-    $parts = $pkg.version.Split('.')
-    $patch = ([int]$parts[2]) + 1
-    $newVersion = "$($parts[0]).$($parts[1]).$patch"
+    $newVersion = "$($m.Groups[1].Value).$($m.Groups[2].Value).$([int]$m.Groups[3].Value + 1)"
   } else {
     $newVersion = $Version.TrimStart('v', 'V')
   }
-
-  $pkg.version = $newVersion
+  $raw = $verRe.Replace($raw, ('"version": "' + $newVersion + '"'), 1)
   $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-  [System.IO.File]::WriteAllText($pkgPath, ($pkg | ConvertTo-Json -Depth 10) + "`n", $utf8NoBom)
+  [System.IO.File]::WriteAllText($pkgPath, $raw, $utf8NoBom)
   Write-Host "[1/3] Surum guncellendi: v$newVersion" -ForegroundColor Cyan
 
   # 4. Build dist/
